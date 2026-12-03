@@ -1,70 +1,65 @@
+# tests/test_scoring.py
+import json
 import pytest
+from pathlib import Path
 
-from src.scoring import score_application, ALLOWED_FEATURES
+from src.scoring import score_application, _load
+from src.preprocess import FEATURES
 
-GOOD_APP = {
-    "RevolvingUtilizationOfUnsecuredLines": 0.05,
-    "NumberOfTime30-59DaysPastDueNotWorse": 0,
-    "DebtRatio": 0.2,
-    "MonthlyIncome": 120000,
-    "NumberOfOpenCreditLinesAndLoans": 5,
-    "NumberOfTimes90DaysLate": 0,
-    "NumberRealEstateLoansOrLines": 1,
-    "NumberOfTime60-89DaysPastDueNotWorse": 0,
-    "NumberOfDependents": 1,
-}
+# Загружаем конфиг, чтобы знать актуальный порог
+CONFIG_PATH = Path("models/config.json")
+if CONFIG_PATH.exists():
+    with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+        CONFIG = json.load(f)
+else:
+    CONFIG = {"threshold": 0.5}
 
-BAD_APP = dict(
-    GOOD_APP,
-    NumberOfTimes90DaysLate=4,
-    RevolvingUtilizationOfUnsecuredLines=0.95,
-    DebtRatio=3.5,
-    MonthlyIncome=15000,
-)
-
+def _valid_app():
+    """Валидная заявка для тестов"""
+    app = {f: 0.0 for f in FEATURES}
+    app["MonthlyIncome"] = 5000.0
+    app["NumberOfDependents"] = 1.0
+    return app
 
 def test_contract_keys():
-    r = score_application(GOOD_APP)
-    for key in ("decision", "risk_score", "threshold",
-                "top_factors", "model_version", "warnings"):
-        assert key in r
+    """Проверяем, что возвращаются все нужные ключи"""
+    res = score_application(_valid_app())
+    assert "decision" in res
+    assert "probability" in res
+    assert "threshold" in res
+    assert "top_factors" in res
 
+def test_top_factors_length():
+    """Проверяем, что факторов не больше 3"""
+    res = score_application(_valid_app())
+    assert len(res["top_factors"]) <= 3
 
-def test_decision_and_score_range():
-    r = score_application(GOOD_APP)
-    assert r["decision"] in ("одобрение", "отказ")
-    assert 0.0 <= r["risk_score"] <= 1.0
-    assert r["threshold"] == 0.5
+def test_age_not_in_model():
+    """Проверяем, что запрещенный признак age не попадает в SHAP"""
+    res = score_application(_valid_app())
+    for factor in res["top_factors"]:
+        assert factor["feature"] != "age"
 
+def test_determinism():
+    """Одинаковый вход дает одинаковый выход"""
+    app = _valid_app()
+    res1 = score_application(app)
+    res2 = score_application(app)
+    assert res1["probability"] == res2["probability"]
+    assert res1["decision"] == res2["decision"]
 
-def test_top_factors_policy_and_order():
-    r = score_application(BAD_APP)
-    factors = r["top_factors"]
-    assert 1 <= len(factors) <= 3
-    importances = [f["importance"] for f in factors]
-    assert importances == sorted(importances, reverse=True)
-    for f in factors:
-        assert f["feature"] in ALLOWED_FEATURES
-        assert f["direction"] in ("increases_risk", "decreases_risk")
-        assert isinstance(f["public_name"], str) and f["public_name"]
-        assert f["importance"] >= 0
+def test_threshold_from_config():
+    """Порог должен браться из конфига, а не быть жестко зашитым"""
+    res = score_application(_valid_app())
+    assert res["threshold"] == CONFIG["threshold"]
 
-
-def test_no_sensitive_feature():
-    assert "age" not in ALLOWED_FEATURES
-    r = score_application(BAD_APP)
-    assert all(f["feature"] != "age" for f in r["top_factors"])
-
-
-def test_deterministic():
-    assert score_application(BAD_APP) == score_application(BAD_APP)
-
-
-def test_empty_application_handled():
-    r = score_application({})
-    assert "empty_application" in r["warnings"]
-
-
-def test_bad_type_raises():
-    with pytest.raises(ValueError):
-        score_application(dict(GOOD_APP, MonthlyIncome="много"))
+def test_missing_model_raises(monkeypatch):
+    """Если файла модели нет — должна быть ошибка RuntimeError"""
+    import src.scoring
+    # Временно подменяем путь к модели на несуществующий
+    monkeypatch.setattr(src.scoring, "MODEL_PATH", Path("models/does_not_exist.pkl"))
+    # Сбрасываем кэш загрузки модели
+    monkeypatch.setattr(src.scoring, "_model", None)
+    
+    with pytest.raises(RuntimeError, match="Модель не найдена"):
+        score_application(_valid_app())

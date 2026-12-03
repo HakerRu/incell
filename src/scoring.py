@@ -60,11 +60,22 @@ def score_application(application: dict, return_shap_full: bool = False) -> dict
     
     # 4. SHAP
     shap_values = _explainer.shap_values(df)
-    # Для бинарной классификации shap_values может быть списком или массивом
+    
+    # Приводим к единому формату (SHAP иногда выдает список, иногда 3D-массив)
     if isinstance(shap_values, list):
-        shap_vals = np.array(shap_values[1][0])  # класс 1 (дефолт)
+        shap_vals = np.array(shap_values[1]) # Класс 1 (дефолт)
     else:
-        shap_vals = np.array(shap_values[0])
+        shap_vals = np.array(shap_values)
+        
+    # Если массив трехмерный (кол-во заявок, кол-во признаков, кол-во классов)
+    if len(shap_vals.shape) == 3:
+        shap_vals = shap_vals[0, :, 1] # Берем класс 1 для первой заявки
+    else:
+        shap_vals = shap_vals.flatten()
+        
+    # Защита от дублирования: обрезаем ровно до количества наших признаков
+    if len(shap_vals) > len(FEATURES):
+        shap_vals = shap_vals[-len(FEATURES):]
     
     # Топ-3 по абсолютному значению
     top_indices = np.argsort(np.abs(shap_vals))[-3:][::-1]
