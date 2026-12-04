@@ -14,14 +14,14 @@ def _valid_app():
 def test_valid_application_passes():
     """Валидная заявка должна проходить без ошибок"""
     app = _valid_app()
-    cleaned = validate_application(app)
+    cleaned = validate_application(app)[0]  # <--- Добавили [0]
     assert cleaned["MonthlyIncome"] == 5000.0
 
 def test_nan_fills_with_nan():
     """NaN больше НЕ вызывает ошибку, а передается дальше для заполнения медианой"""
     app = _valid_app()
     app["MonthlyIncome"] = float("nan")
-    cleaned = validate_application(app)
+    cleaned = validate_application(app)[0]  # <--- Добавили [0]
     assert np.isnan(cleaned["MonthlyIncome"])
 
 def test_inf_raises():
@@ -47,5 +47,5 @@ def test_missing_feature_fills_with_nan():
     """Отсутствующий признак больше НЕ вызывает ошибку, а заполняется NaN"""
     app = _valid_app()
     del app["DebtRatio"]
-    cleaned = validate_application(app)
+    cleaned = validate_application(app)[0]  # <--- Добавили [0]
     assert np.isnan(cleaned["DebtRatio"])

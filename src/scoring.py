@@ -1,4 +1,5 @@
 # src/scoring.py
+from email.mime import application
 import json
 from pathlib import Path
 
@@ -7,7 +8,7 @@ import numpy as np
 import pandas as pd
 import shap
 
-from src.config import FEATURES
+from src.config import FEATURES, PUBLIC_NAMES
 from src.preprocess import validate_application
 
 # Пути к артефактам
@@ -47,8 +48,8 @@ def score_application(application: dict, return_shap_full: bool = False) -> dict
     """
     _load()
     
-    # 1. Валидация (NaN/inf/диапазоны)
-    cleaned = validate_application(application)
+    # 1. Валидация
+    cleaned, validation_warnings = validate_application(application)
     
     # 2. Заполняем пропуски медианами
     df = pd.DataFrame([cleaned])
@@ -60,19 +61,21 @@ def score_application(application: dict, return_shap_full: bool = False) -> dict
     decision = "rejected" if proba >= threshold else "approved"
     
     # 4. SHAP
+    # 4. SHAP
     shap_values = _explainer.shap_values(df)
-    
-    # Приводим к единому формату (SHAP иногда выдает список, иногда 3D-массив)
     if isinstance(shap_values, list):
-        shap_vals = np.array(shap_values[1]) # Класс 1 (дефолт)
+        shap_vals = np.array(shap_values[1]) 
     else:
         shap_vals = np.array(shap_values)
+        if shap_vals.ndim == 3:
+            shap_vals = shap_vals[0, :, 1]
+        else:
+            shap_vals = shap_vals.flatten()
+            
+    if len(shap_vals) != len(FEATURES):
+        raise ValueError(f"Неверная размерность SHAP: получено {len(shap_vals)}, ожидалось {len(FEATURES)}")
         
-    # Если массив трехмерный (кол-во заявок, кол-во признаков, кол-во классов)
-    if len(shap_vals.shape) == 3:
-        shap_vals = shap_vals[0, :, 1] # Берем класс 1 для первой заявки
-    else:
-        shap_vals = shap_vals.flatten()
+    top_indices = np.argsort(np.abs(shap_vals), kind="stable")[-3:][::-1]
         
     # Защита от дублирования: обрезаем ровно до количества наших признаков
     if len(shap_vals) > len(FEATURES):
@@ -83,25 +86,40 @@ def score_application(application: dict, return_shap_full: bool = False) -> dict
     
     # Топ-3 по абсолютному значению
     top_indices = np.argsort(np.abs(shap_vals), kind="stable")[-3:][::-1]
-    top_factors = []
+    
+    top_factors = []  # <--- ВОТ ЭТА СТРОЧКА ДОЛЖНА БЫТЬ ЗДЕСЬ
+    
     for idx in top_indices:
         top_factors.append({
             "feature": FEATURES[idx],
-            # Исправляем логику направления: если SHAP > 0, риск растет
+            "public_name": PUBLIC_NAMES.get(FEATURES[idx], FEATURES[idx]),
             "direction": "increases_risk" if shap_vals[idx] > 0 else "decreases_risk",
             "importance": float(abs(shap_vals[idx])),
         })
     
     # Возвращаем risk_score как в спецификации (вместо probability)
     result = {
-        "decision": "отказ" if proba >= threshold else "одобрение", # Как в SPEC
-        "risk_score": proba,  # Вместо probability
+        "decision": "отказ" if proba >= threshold else "одобрение",
+        "risk_score": proba,
         "threshold": threshold,
         "top_factors": top_factors,
+        "warnings": validation_warnings  # <--- Добавили warnings
     }
     
-    # Опционально: полный вектор SHAP для аудитора
     if return_shap_full:
         result["shap_values"] = {FEATURES[i]: float(shap_vals[i]) for i in range(len(FEATURES))}
+    
+    return result
+
+def public_view(result: dict) -> dict:
+    """Отдает только публичные поля для агента-объяснителя."""
+    return {
+        "decision": result["decision"],
+        "top_factors": [
+            {"public_name": f["public_name"], "direction": f["direction"]}
+            for f in result.get("top_factors", [])
+        ],
+        "warnings": result.get("warnings", [])
+    }
     
     return result

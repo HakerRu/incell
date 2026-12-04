@@ -68,20 +68,17 @@ def train(data_path: Path, out_dir: Path, target_recall: float = 0.5):
     proba_val = model.predict_proba(X_val)[:, 1]
     threshold = select_threshold(y_val, proba_val, target_recall)
 
-    # Оцениваем на ТЕСТОВОЙ выборке (честные метрики)
+    # Оцениваем на ТЕСТОВОЙ выборке
     proba_test = model.predict_proba(X_test)[:, 1]
     auc = roc_auc_score(y_test, proba_test)
     print(f"Честный ROC-AUC на тесте: {auc:.4f}")
-
-    # Подбираем порог
-    threshold = select_threshold(y_test, proba_test, target_recall)
 
     # Сохраняем артефакты
     out_dir.mkdir(parents=True, exist_ok=True)
     
     # 1. Модель
     model_path = out_dir / "credit_model.pkl"
-    joblib.dump(model, model_path)
+    joblib.dump(model, model_path, compress=3)
     print(f"Модель сохранена: {model_path}")
     
     # 2. Медианы (для заполнения пропусков при скоринге)

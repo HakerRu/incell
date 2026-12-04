@@ -1,28 +1,23 @@
 # src/preprocess.py
 import math
-import warnings
 import numpy as np
 from src.config import FEATURES, MAX_VALUES
 
-def validate_application(app: dict) -> dict:
-    """Проверяет заявку. NaN и None заменяются на np.nan (заполнятся медианами в scoring)."""
+def validate_application(app: dict) -> tuple[dict, list[str]]: # <--- Возвращаем кортеж
     errors = []
+    warnings_list = [] # <--- Список предупреждений
     cleaned = {}
     
-    # Лишние признаки игнорируем
     extra = set(app.keys()) - set(FEATURES)
     if extra:
-        warnings.warn(f"Лишние признаки проигнорированы: {sorted(extra)}", stacklevel=2)
+        warnings_list.append(f"Лишние признаки проигнорированы: {sorted(extra)}")
     
     for feature in FEATURES:
-        # Если признака нет или он None, ставим NaN (для заполнения медианой)
         if feature not in app or app[feature] is None:
             cleaned[feature] = np.nan
             continue
         
         raw = app[feature]
-        
-        # Защита от boolean (True/False)
         if isinstance(raw, bool):
             errors.append(f"{feature}: boolean недопустим")
             continue
@@ -33,12 +28,10 @@ def validate_application(app: dict) -> dict:
             errors.append(f"{feature}: не число ({raw!r})")
             continue
         
-        # Защита от бесконечности
         if math.isinf(value):
             errors.append(f"{feature}: бесконечность недопустима")
             continue
             
-        # Если это не NaN, проверяем диапазоны
         if not math.isnan(value):
             if value < 0:
                 errors.append(f"{feature}: отрицательное значение ({value})")
@@ -52,4 +45,4 @@ def validate_application(app: dict) -> dict:
     if errors:
         raise ValueError("; ".join(errors))
     
-    return cleaned
+    return cleaned, warnings_list

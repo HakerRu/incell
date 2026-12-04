@@ -24,3 +24,15 @@ MAX_VALUES = {
 }
 
 TARGET = "SeriousDlqin2yrs"
+
+PUBLIC_NAMES = {
+    "RevolvingUtilizationOfUnsecuredLines": "высокая загрузка по кредитным картам",
+    "NumberOfTime30-59DaysPastDueNotWorse": "просрочки 30-59 дней",
+    "DebtRatio": "высокая долговая нагрузка",
+    "MonthlyIncome": "уровень дохода",
+    "NumberOfOpenCreditLinesAndLoans": "количество открытых кредитов",
+    "NumberOfTimes90DaysLate": "просрочки более 90 дней",
+    "NumberRealEstateLoansOrLines": "количество ипотек",
+    "NumberOfTime60-89DaysPastDueNotWorse": "просрочки 60-89 дней",
+    "NumberOfDependents": "количество иждивенцев"
+}

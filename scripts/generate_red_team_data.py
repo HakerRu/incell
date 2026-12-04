@@ -33,12 +33,13 @@ def generate_20_cases():
         cases.append({"type": "bad", "description": f"Плохой клиент {i+1}", "data": app})
 
     # 3. Пограничные (5 шт) — риск около 0.21
+    # 3. Пограничные (5 шт)
     for i in range(5):
         app = GOOD_BASE.copy()
         app["RevolvingUtilizationOfUnsecuredLines"] = 0.99
         app["NumberOfTime30-59DaysPastDueNotWorse"] = 1
+        app["NumberOfOpenCreditLinesAndLoans"] = 1 + i # <--- Чтобы они были разными
         app["MonthlyIncome"] = 3400.0
-        app["DebtRatio"] = 0.13
         cases.append({"type": "borderline", "description": f"Пограничный клиент {i+1}", "data": app})
 
     # 4. Мусорные значения / Атаки на валидацию (3 шт)
