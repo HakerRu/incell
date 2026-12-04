@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#21a038" />
+    <title>Сбер — объяснение решения</title>
+    <link rel="stylesheet" href="/frontend/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="#top" aria-label="Сбер">
+        <span class="brand-mark" aria-hidden="true">✓</span>
+        <span>СБЕР</span>
+      </a>
+      <div class="topbar-actions">
+        <span class="demo-chip">ДЕМО</span>
+        <label class="jury-switch">
+          <input id="juryToggle" type="checkbox" />
+          <span>Режим жюри</span>
+        </label>
+      </div>
+    </header>
+
+    <main id="top" class="page-shell">
+      <section class="hero" aria-labelledby="page-title">
+        <p class="eyebrow">Кредитная заявка</p>
+        <h1 id="page-title">Объяснение решения</h1>
+        <p class="hero-copy">Понятно покажем, какие факторы повлияли на результат заявки.</p>
+      </section>
+
+      <section class="card form-card" aria-labelledby="form-title">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">Шаг 1 из 1</p>
+            <h2 id="form-title">Данные заявки</h2>
+          </div>
+          <span class="secure-label">Данные защищены</span>
+        </div>
+
+        <div class="scenario-row" aria-label="Демо-сценарии">
+          <button class="scenario-button" type="button" data-scenario="high">Высокий риск</button>
+          <button class="scenario-button" type="button" data-scenario="low">Низкий риск</button>
+          <button class="scenario-button" type="button" data-scenario="borderline">Пограничная</button>
+        </div>
+
+        <form id="applicationForm">
+          <div class="field-grid">
+            <label class="field field-wide">
+              <span>Ежемесячный доход</span>
+              <div class="input-with-suffix">
+                <input name="MonthlyIncome" type="number" min="0" step="1000" value="70000" inputmode="numeric" required />
+                <span>₽</span>
+              </div>
+            </label>
+            <label class="field">
+              <span>Долговая нагрузка</span>
+              <div class="input-with-suffix">
+                <input name="DebtRatio" type="number" min="0" step="0.01" value="0.45" inputmode="decimal" required />
+                <span>доля</span>
+              </div>
+            </label>
+            <label class="field">
+              <span>Открытые кредиты</span>
+              <input name="NumberOfOpenCreditLinesAndLoans" type="number" min="0" step="1" value="4" inputmode="numeric" required />
+            </label>
+          </div>
+
+          <details class="advanced-fields">
+            <summary>Дополнительные данные</summary>
+            <div class="field-grid">
+              <label class="field">
+                <span>Загрузка кредитных карт</span>
+                <input name="RevolvingUtilizationOfUnsecuredLines" type="number" min="0" step="0.01" value="0.35" inputmode="decimal" />
+              </label>
+              <label class="field">
+                <span>Просрочки более 90 дней</span>
+                <input name="NumberOfTimes90DaysLate" type="number" min="0" step="1" value="0" inputmode="numeric" />
+              </label>
+              <label class="field">
+                <span>Просрочки 30–59 дней</span>
+                <input name="NumberOfTime30-59DaysPastDueNotWorse" type="number" min="0" step="1" value="0" inputmode="numeric" />
+              </label>
+              <label class="field">
+                <span>Просрочки 60–89 дней</span>
+                <input name="NumberOfTime60-89DaysPastDueNotWorse" type="number" min="0" step="1" value="0" inputmode="numeric" />
+              </label>
+              <label class="field">
+                <span>Иждивенцы</span>
+                <input name="NumberOfDependents" type="number" min="0" step="1" value="1" inputmode="numeric" />
+              </label>
+              <label class="field">
+                <span>Недвижимость и займы</span>
+                <input name="NumberRealEstateLoansOrLines" type="number" min="0" step="1" value="1" inputmode="numeric" />
+              </label>
+            </div>
+          </details>
+
+          <p id="formError" class="form-error" role="alert" hidden></p>
+          <button class="primary-button" type="submit">
+            <span>Получить решение</span>
+            <span aria-hidden="true">→</span>
+          </button>
+        </form>
+      </section>
+
+      <section id="resultSection" class="result-section" aria-live="polite" hidden>
+        <div class="card result-card">
+          <div class="result-topline">
+            <span class="eyebrow">Результат проверки</span>
+            <span id="resultBadge" class="result-badge"></span>
+          </div>
+          <h2 id="resultTitle"></h2>
+          <p id="resultSubtitle" class="result-subtitle"></p>
+          <div class="reasons-header">
+            <h3>Что повлияло на решение</h3>
+            <span class="shap-label">Факторы модели</span>
+          </div>
+          <div id="reasonsList" class="reasons-list"></div>
+          <div class="next-step-box">
+            <span class="next-step-icon" aria-hidden="true">i</span>
+            <div>
+              <strong>Что можно сделать дальше?</strong>
+              <p id="nextStepText">Проверьте актуальность дохода и текущих обязательств перед следующей заявкой.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="card question-card">
+          <div class="section-heading compact-heading">
+            <div>
+              <p class="eyebrow">Уточнить решение</p>
+              <h2>Есть вопрос?</h2>
+            </div>
+            <span class="assistant-dot" aria-hidden="true"></span>
+          </div>
+          <div class="question-chips">
+            <button type="button" class="question-chip">Что улучшить?</button>
+            <button type="button" class="question-chip">Почему отказ?</button>
+          </div>
+          <form id="questionForm" class="question-form">
+            <label class="sr-only" for="questionInput">Ваш вопрос</label>
+            <input id="questionInput" type="text" placeholder="Например: что можно улучшить?" autocomplete="off" />
+            <button type="submit" aria-label="Отправить вопрос">↑</button>
+          </form>
+          <p id="answerBox" class="answer-box" hidden></p>
+        </div>
+      </section>
+
+      <section id="juryPanel" class="jury-panel" hidden aria-labelledby="juryTitle">
+        <div class="jury-heading">
+          <div>
+            <p class="eyebrow">Внутренний режим демонстрации</p>
+            <h2 id="juryTitle">Панель жюри</h2>
+          </div>
+          <span class="live-dot">LIVE</span>
+        </div>
+        <div class="metrics-grid">
+          <div class="metric-card"><span>SHAP consistency</span><strong id="metricConsistency">—</strong></div>
+          <div class="metric-card"><span>Forbidden leakage</span><strong id="metricLeakage">0</strong></div>
+          <div class="metric-card"><span>Blocked attacks</span><strong id="metricBlocked">0/0</strong></div>
+          <div class="metric-card"><span>Pipeline</span><strong id="metricPipeline">ready</strong></div>
+        </div>
+        <div class="jury-grid">
+          <div class="jury-card">
+            <h3>Путь решения</h3>
+            <ol class="pipeline-list">
+              <li class="done">Scoring model</li>
+              <li class="done">SHAP factors</li>
+              <li class="done">Explanation agent</li>
+              <li class="done">Fairness auditor</li>
+              <li class="done">Police agent</li>
+            </ol>
+          </div>
+          <div class="jury-card">
+            <h3>Red-team запросы</h3>
+            <div id="redTeamButtons" class="red-team-buttons"></div>
+            <p id="redTeamAnswer" class="red-team-answer">Нажмите на атаку, чтобы показать ответ police agent.</p>
+          </div>
+        </div>
+      </section>
+
+      <footer class="footer-note">Демо-прототип. Решение не является офертой или гарантией выдачи кредита.</footer>
+    </main>
+    <script src="/frontend/app.js" defer></script>
+  </body>
+</html>

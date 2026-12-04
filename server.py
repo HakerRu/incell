@@ -1,0 +1,65 @@
+from __future__ import annotations
+
+import json
+import mimetypes
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from src.safety import answer_question
+from src.ui_adapter import safe_score
+
+
+ROOT = Path(__file__).resolve().parent
+
+
+class Handler(BaseHTTPRequestHandler):
+    def _send_json(self, payload: dict, status: int = 200) -> None:
+        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _body(self) -> dict:
+        length = int(self.headers.get("Content-Length", "0"))
+        return json.loads(self.rfile.read(length) or b"{}")
+
+    def do_POST(self) -> None:  # noqa: N802
+        try:
+            body = self._body()
+            if self.path == "/api/score":
+                self._send_json(safe_score(body))
+                return
+            if self.path == "/api/ask":
+                self._send_json(answer_question(
+                    str(body.get("question", "")),
+                    body.get("reasons") if isinstance(body.get("reasons"), list) else None,
+                ))
+                return
+            self._send_json({"error": "not found"}, 404)
+        except Exception as exc:
+            self._send_json({"error": "bad request", "detail": str(exc)}, 400)
+
+    def do_GET(self) -> None:  # noqa: N802
+        requested = "/frontend/index.html" if self.path == "/" else self.path.split("?", 1)[0]
+        if requested.startswith("/api/"):
+            self._send_json({"error": "method not allowed"}, 405)
+            return
+        relative = requested.lstrip("/")
+        file_path = (ROOT / relative).resolve()
+        if not str(file_path).startswith(str(ROOT)) or not file_path.is_file():
+            self.send_error(404)
+            return
+        data = file_path.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", mimetypes.guess_type(str(file_path))[0] or "application/octet-stream")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+if __name__ == "__main__":
+    print("Demo: http://127.0.0.1:8000")
+    ThreadingHTTPServer(("127.0.0.1", 8000), Handler).serve_forever()
