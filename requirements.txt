@@ -9,5 +9,6 @@ notebook==7.2.1
 pydantic>=2.7
 streamlit>=1.40
 langgraph>=0.2
-# optional, for GigaChat mode (needs GIGACHAT_CREDENTIALS in .env):
-# langchain-gigachat
+# GigaChat mode (works only if GIGACHAT_CREDENTIALS is set in .env; otherwise template mode):
+gigachat>=0.2
+python-dotenv>=1.0

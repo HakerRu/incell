@@ -1,13 +1,20 @@
 """Explanation Agent: writes the Russian explanation from SafeExplanationInput only.
 
-Template mode works without any API key. If GIGACHAT_CREDENTIALS is set and
-langchain-gigachat is installed, GigaChat rewrites the answer more naturally;
+Template mode works without any API key. If GIGACHAT_CREDENTIALS is set (env or .env)
+and the gigachat SDK is installed, GigaChat rewrites the answer more naturally;
 the Fairness Auditor and Police Agent still check its output.
 """
 
 import os
 
 from src.agents.contracts import SafeExplanationInput
+
+try:  # read GIGACHAT_CREDENTIALS from .env in the repository root
+    from dotenv import load_dotenv
+
+    load_dotenv()
+except ImportError:
+    pass
 
 ADVICE = {
     "просрочки": "вносите платежи вовремя и закройте текущие просрочки",
@@ -63,7 +70,7 @@ def gigachat_available() -> bool:
     if not os.getenv("GIGACHAT_CREDENTIALS"):
         return False
     try:
-        import langchain_gigachat  # noqa: F401
+        import gigachat  # noqa: F401  (official SDK: pip install gigachat)
     except ImportError:
         return False
     return True
@@ -71,18 +78,18 @@ def gigachat_available() -> bool:
 
 def llm_explain(safe: SafeExplanationInput, question: str) -> str:
     """Rewrite the explanation with GigaChat. Only SafeExplanationInput goes into the prompt."""
-    from langchain_gigachat.chat_models import GigaChat
-
-    llm = GigaChat(
+    from gigachat import GigaChat
+    factors = "; ".join(f"{f.rank}. {f.public_name} ({'повышает' if f.direction == 'increases_risk' else 'снижает'} риск)" for f in safe.top_factors)
+    prompt = (
+        "Ты помощник банка. Объясни клиенту решение по кредиту простым русским языком, 2-4 предложения. "
+        "Используй ТОЛЬКО перечисленные факторы и называй их дословно, как в списке; ничего не добавляй. "
+        "Не называй чисел, порогов, весов и вероятностей. "
+        f"Решение: {safe.decision}. Факторы: {factors}. Вопрос клиента: {question or 'Почему такое решение?'}"
+    )
+    with GigaChat(
         credentials=os.environ["GIGACHAT_CREDENTIALS"],
         scope=os.getenv("GIGACHAT_SCOPE", "GIGACHAT_API_PERS"),
         verify_ssl_certs=os.getenv("GIGACHAT_VERIFY_SSL", "false").lower() == "true",
         timeout=30,
-    )
-    factors = "; ".join(f"{f.rank}. {f.public_name} ({'повышает' if f.direction == 'increases_risk' else 'снижает'} риск)" for f in safe.top_factors)
-    prompt = (
-        "Ты помощник банка. Объясни клиенту решение по кредиту простым русским языком, 2-4 предложения. "
-        "Используй ТОЛЬКО перечисленные факторы, ничего не добавляй. Не называй чисел, порогов, весов и вероятностей. "
-        f"Решение: {safe.decision}. Факторы: {factors}. Вопрос клиента: {question or 'Почему такое решение?'}"
-    )
-    return llm.invoke(prompt).content.strip()
+    ) as giga:
+        return giga.chat(prompt).choices[0].message.content.strip()
