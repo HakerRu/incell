@@ -1,10 +1,11 @@
-# Local MVP backend
+# Local MVP backend and ML scoring
 gigachat>=0.2
 python-dotenv>=1.0
-
-# ML branch dependencies (install when feature/ml-scoring is merged)
-# numpy
-# pandas
-# scikit-learn
-# shap
-# joblib
+numpy==1.26.4
+pandas==2.2.2
+scikit-learn==1.9.0
+shap==0.45.1
+joblib==1.4.2
+pytest==8.2.0
+matplotlib==3.8.4
+notebook==7.2.1
