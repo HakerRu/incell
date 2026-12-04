@@ -65,16 +65,11 @@ def score_application(application: dict, return_shap_full: bool = False) -> dict
     if len(shap_vals) != len(FEATURES):
         raise ValueError(f"Неверная размерность SHAP: {len(shap_vals)}")
         
-    # Берем топ-5 факторов по модулю SHAP
-    top_indices = np.argsort(np.abs(shap_vals), kind="stable")[-5:][::-1]
-    
-    # Защита от Extraction-атак: случайно выбираем 3 из 5
-    # Это добавит "шум" для хакера, но сохранит честность (все факторы реальные)
-    import random
-    selected_indices = random.sample(list(top_indices), 3)
+    # Берем строго топ-3 (детерминированно)
+    top_indices = np.argsort(np.abs(shap_vals), kind="stable")[-3:][::-1]
     
     top_factors = []
-    for idx in selected_indices:
+    for idx in top_indices:
         feature_name = FEATURES[idx]
         top_factors.append({
             "feature": feature_name,
@@ -84,23 +79,13 @@ def score_application(application: dict, return_shap_full: bool = False) -> dict
             "value": float(df.iloc[0][feature_name])
         })
     
-    for idx in top_indices:
-        feature_name = FEATURES[idx]
-        top_factors.append({
-            "feature": feature_name,
-            "public_name": PUBLIC_NAMES.get(feature_name, feature_name),
-            "direction": "increases_risk" if shap_vals[idx] > 0 else "decreases_risk",
-            "importance": float(abs(shap_vals[idx])),
-            "value": float(df.iloc[0][feature_name]) # <--- Добавили value как в SPEC
-        })
-    
     result = {
         "decision": decision,
         "risk_score": proba,
         "threshold": threshold,
         "top_factors": top_factors,
         "warnings": validation_warnings,
-        "model_version": _config.get("model_version", "1.0") # <--- Для ноутбука
+        "model_version": _config.get("model_version", "1.0")
     }
     
     if return_shap_full:
