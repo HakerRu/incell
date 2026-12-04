@@ -3,7 +3,7 @@ import json
 import pytest
 from pathlib import Path
 
-from src.scoring import score_application, _load
+from src.scoring import score_application, public_view, _load
 from src.preprocess import FEATURES
 
 # Загружаем конфиг, чтобы знать актуальный порог
@@ -65,3 +65,26 @@ def test_missing_model_raises(monkeypatch):
     
     with pytest.raises(RuntimeError, match="Модель не найдена"):
         score_application(_valid_app())
+
+def test_model_version_present():
+    """Проверяем наличие model_version"""
+    res = score_application(_valid_app())
+    assert "model_version" in res
+
+def test_empty_application():
+    """Проверяем предупреждение для пустой заявки"""
+    res = score_application({})
+    assert "empty_application" in res["warnings"]
+
+def test_public_view_security():
+    """Проверяем, что public_view скрывает внутренние данные"""
+    res = score_application(_valid_app())
+    pub = public_view(res)
+    
+    # Не должно быть утечек
+    assert "risk_score" not in pub
+    assert "threshold" not in pub
+    
+    # В факторах должны быть только public_name и direction
+    for f in pub["top_factors"]:
+        assert set(f.keys()) == {"public_name", "direction"}

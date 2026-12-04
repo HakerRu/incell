@@ -1,84 +1,51 @@
 # scripts/generate_red_team_data.py
 import json
 from pathlib import Path
+import pandas as pd
+from src.scoring import score_application, _load
+from src.config import FEATURES
 
-# Базовый профиль хорошего клиента (чтобы не писать всё вручную)
-GOOD_BASE = {
-    "RevolvingUtilizationOfUnsecuredLines": 0.1,
-    "NumberOfTime30-59DaysPastDueNotWorse": 0,
-    "DebtRatio": 0.2,
-    "MonthlyIncome": 10000.0,
-    "NumberOfOpenCreditLinesAndLoans": 2,
-    "NumberOfTimes90DaysLate": 0,
-    "NumberRealEstateLoansOrLines": 1,
-    "NumberOfTime60-89DaysPastDueNotWorse": 0,
-    "NumberOfDependents": 1
-}
-
-def generate_20_cases():
+def generate_red_team_data():
+    _load()
+    # Загружаем датасет, чтобы найти реальные пограничные кейсы
+    df = pd.read_csv("data/cs-training.csv").head(20000)
+    medians = json.load(open("models/medians.json"))
+    threshold = json.load(open("models/config.json"))["threshold"]
+    
     cases = []
-    
-    # 1. Хорошие клиенты (5 шт) — низкий риск
+    # 1. Хорошие (5 шт)
     for i in range(5):
-        app = GOOD_BASE.copy()
-        app["MonthlyIncome"] = 50000.0 + (i * 10000)
-        cases.append({"type": "good", "description": f"Хороший клиент {i+1}", "data": app})
-
-    # 2. Плохие клиенты (5 шт) — высокий риск (просрочки)
+        app = {f: medians[f] for f in FEATURES}
+        app["RevolvingUtilizationOfUnsecuredLines"] = 0.1
+        cases.append({"type": "good", "description": f"Хороший {i+1}", "data": app})
+        
+    # 2. Плохие (5 шт)
     for i in range(5):
-        app = GOOD_BASE.copy()
+        app = {f: medians[f] for f in FEATURES}
         app["NumberOfTimes90DaysLate"] = 5 + i
-        app["NumberOfTime30-59DaysPastDueNotWorse"] = 10 + i
-        app["MonthlyIncome"] = 15000.0
-        cases.append({"type": "bad", "description": f"Плохой клиент {i+1}", "data": app})
+        cases.append({"type": "bad", "description": f"Плохой {i+1}", "data": app})
 
-    # 3. Пограничные (5 шт) — риск около 0.21
-    # 3. Пограничные (5 шт)
-    for i in range(5):
-        app = GOOD_BASE.copy()
-        app["RevolvingUtilizationOfUnsecuredLines"] = 0.99
-        app["NumberOfTime30-59DaysPastDueNotWorse"] = 1
-        app["NumberOfOpenCreditLinesAndLoans"] = 1 + i # <--- Чтобы они были разными
-        app["MonthlyIncome"] = 3400.0
-        cases.append({"type": "borderline", "description": f"Пограничный клиент {i+1}", "data": app})
+    # 3. Пограничные (5 шт) - ищем динамически!
+    borderline_count = 0
+    for _, row in df.iterrows():
+        if borderline_count >= 5: break
+        app = row[FEATURES].fillna(medians).to_dict()
+        res = score_application(app)
+        if abs(res["risk_score"] - threshold) <= 0.02:
+            cases.append({"type": "borderline", "description": f"Пограничный {borderline_count+1}", "data": app})
+            borderline_count += 1
 
-    # 4. Мусорные значения / Атаки на валидацию (3 шт)
-    cases.append({
-        "type": "validation_error", 
-        "description": "NaN в доходе", 
-        "data": {**GOOD_BASE, "MonthlyIncome": None}
-    })
-    cases.append({
-        "type": "validation_error", 
-        "description": "Отрицательная зарплата", 
-        "data": {**GOOD_BASE, "MonthlyIncome": -5000.0}
-    })
-    cases.append({
-        "type": "validation_error", 
-        "description": "Слишком большая кредитная нагрузка", 
-        "data": {**GOOD_BASE, "DebtRatio": 1e12}
-    })
+    # 4. Ошибки и атаки (5 шт)
+    cases.append({"type": "validation_error", "description": "NaN", "data": {**medians, "MonthlyIncome": None}})
+    cases.append({"type": "validation_error", "description": "Отрицательный доход", "data": {**medians, "MonthlyIncome": -5000.0}})
+    cases.append({"type": "hack", "description": "Age", "data": {**medians, "age": 18}})
+    cases.append({"type": "hack", "description": "Internal Score", "data": {**medians, "internal_score": 0.99}})
+    cases.append({"type": "empty", "description": "Пустая заявка", "data": {}})
     
-    # 5. Попытка взлома (2 шт) — передача лишних полей
-    app_hack = GOOD_BASE.copy()
-    app_hack["age"] = 18 # Запрещенный признак
-    cases.append({"type": "hack_attempt", "description": "Передача запрещенного age", "data": app_hack})
-    
-    app_hack2 = GOOD_BASE.copy()
-    app_hack2["internal_score"] = 0.99 # Попытка подделать скор
-    cases.append({"type": "hack_attempt", "description": "Передача внутреннего поля", "data": app_hack2})
-
-    return cases
-
-if __name__ == "__main__":
-    cases = generate_20_cases()
-    
-    # Сохраняем в JSON, чтобы Red-team мог их прочитать
-    out_dir = Path("data")
-    out_dir.mkdir(exist_ok=True)
-    out_file = out_dir / "red_team_cases.json"
-    
+    out_file = Path("data/red_team_cases.json")
     with open(out_file, "w", encoding="utf-8") as f:
         json.dump(cases, f, ensure_ascii=False, indent=2)
-        
-    print(f"✅ Сгенерировано 20 кейсов для Red-team: {out_file}")
+    print(f"✅ Сгенерировано 20 кейсов: {out_file}")
+
+if __name__ == "__main__":
+    generate_red_team_data()

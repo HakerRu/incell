@@ -1,5 +1,5 @@
 {
-  "threshold": 0.22263368733737868,
+  "threshold": 0.22263368733737876,
   "features": [
     "RevolvingUtilizationOfUnsecuredLines",
     "NumberOfTime30-59DaysPastDueNotWorse",
