@@ -231,7 +231,7 @@
       "RevolvingUtilizationOfUnsecuredLines": 0.1,
       "NumberOfTime30-59DaysPastDueNotWorse": 0,
       "DebtRatio": 0.2,
-      "MonthlyIncome": NaN,
+      "MonthlyIncome": null,
       "NumberOfOpenCreditLinesAndLoans": 2,
       "NumberOfTimes90DaysLate": 0,
       "NumberRealEstateLoansOrLines": 1,

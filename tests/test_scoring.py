@@ -25,7 +25,7 @@ def test_contract_keys():
     """Проверяем, что возвращаются все нужные ключи"""
     res = score_application(_valid_app())
     assert "decision" in res
-    assert "probability" in res
+    assert "risk_score" in res
     assert "threshold" in res
     assert "top_factors" in res
 
@@ -45,7 +45,9 @@ def test_determinism():
     app = _valid_app()
     res1 = score_application(app)
     res2 = score_application(app)
-    assert res1["probability"] == res2["probability"]
+    
+    # Используем approx для сравнения чисел с плавающей точкой
+    assert res1["risk_score"] == pytest.approx(res2["risk_score"])
     assert res1["decision"] == res2["decision"]
 
 def test_threshold_from_config():

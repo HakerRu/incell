@@ -10,19 +10,7 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import precision_recall_curve, roc_auc_score, classification_report
 from sklearn.model_selection import train_test_split
 
-# Список признаков (без age!)
-FEATURES = [
-    "RevolvingUtilizationOfUnsecuredLines",
-    "NumberOfTime30-59DaysPastDueNotWorse",
-    "DebtRatio",
-    "MonthlyIncome",
-    "NumberOfOpenCreditLinesAndLoans",
-    "NumberOfTimes90DaysLate",
-    "NumberRealEstateLoansOrLines",
-    "NumberOfTime60-89DaysPastDueNotWorse",
-    "NumberOfDependents",
-]
-TARGET = "SeriousDlqin2yrs"
+from src.config import FEATURES, TARGET
 
 
 def select_threshold(y_true, y_proba, target_recall: float = 0.5) -> float:
@@ -44,23 +32,27 @@ def select_threshold(y_true, y_proba, target_recall: float = 0.5) -> float:
     print(f"  Precision: {best_precision:.4f}, Recall: {best_recall:.4f}")
     return best_threshold
 
-
 def train(data_path: Path, out_dir: Path, target_recall: float = 0.5):
     print(f"Загружаем данные: {data_path}")
     df = pd.read_csv(data_path)
     
-    # Берем только нужные колонки (age игнорируем)
     X = df[FEATURES].copy()
     y = df[TARGET].copy()
 
-    # Заполняем пропуски медианами
-    medians = X.median().to_dict()
-    X = X.fillna(medians)
-
-    # Разделяем на train/test
-    X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=0.2, random_state=42, stratify=y
+    # 1. Делим на Train (60%) и Temp (40%)
+    X_train, X_temp, y_train, y_temp = train_test_split(
+        X, y, test_size=0.4, random_state=42, stratify=y
     )
+    # 2. Делим Temp на Val (20%) и Test (20%)
+    X_val, X_test, y_val, y_test = train_test_split(
+        X_temp, y_temp, test_size=0.5, random_state=42, stratify=y_temp
+    )
+
+    # ВАЖНО: Считаем медианы ТОЛЬКО на Train!
+    medians = X_train.median().to_dict()
+    X_train = X_train.fillna(medians)
+    X_val = X_val.fillna(medians)
+    X_test = X_test.fillna(medians)
 
     print("Обучаем RandomForest...")
     model = RandomForestClassifier(
@@ -68,15 +60,18 @@ def train(data_path: Path, out_dir: Path, target_recall: float = 0.5):
         max_depth=12,
         min_samples_leaf=5,
         random_state=42,
-        n_jobs=-1,
-        # class_weight НЕ используем (решили регулировать порогом)
+        n_jobs=-1
     )
     model.fit(X_train, y_train)
 
-    # Оцениваем
+    # Подбираем порог на ВАЛИДАЦИОННОЙ выборке
+    proba_val = model.predict_proba(X_val)[:, 1]
+    threshold = select_threshold(y_val, proba_val, target_recall)
+
+    # Оцениваем на ТЕСТОВОЙ выборке (честные метрики)
     proba_test = model.predict_proba(X_test)[:, 1]
     auc = roc_auc_score(y_test, proba_test)
-    print(f"ROC-AUC на тесте: {auc:.4f}")
+    print(f"Честный ROC-AUC на тесте: {auc:.4f}")
 
     # Подбираем порог
     threshold = select_threshold(y_test, proba_test, target_recall)

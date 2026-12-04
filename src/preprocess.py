@@ -1,68 +1,53 @@
 # src/preprocess.py
 import math
 import warnings
-
-FEATURES = [
-    "RevolvingUtilizationOfUnsecuredLines",
-    "NumberOfTime30-59DaysPastDueNotWorse",
-    "DebtRatio",
-    "MonthlyIncome",
-    "NumberOfOpenCreditLinesAndLoans",
-    "NumberOfTimes90DaysLate",
-    "NumberRealEstateLoansOrLines",
-    "NumberOfTime60-89DaysPastDueNotWorse",
-    "NumberOfDependents",
-]
-
-# Максимально допустимые значения (защита от мусора)
-MAX_VALUES = {
-    "RevolvingUtilizationOfUnsecuredLines": 1e5,
-    "NumberOfTime30-59DaysPastDueNotWorse": 100,
-    "DebtRatio": 1e6,
-    "MonthlyIncome": 1e7,
-    "NumberOfOpenCreditLinesAndLoans": 100,
-    "NumberOfTimes90DaysLate": 100,
-    "NumberRealEstateLoansOrLines": 100,
-    "NumberOfTime60-89DaysPastDueNotWorse": 100,
-    "NumberOfDependents": 50,
-}
+import numpy as np
+from src.config import FEATURES, MAX_VALUES
 
 def validate_application(app: dict) -> dict:
-    """Проверяет заявку. Бросает ValueError при NaN/inf/выходе за диапазон."""
+    """Проверяет заявку. NaN и None заменяются на np.nan (заполнятся медианами в scoring)."""
     errors = []
     cleaned = {}
     
+    # Лишние признаки игнорируем
+    extra = set(app.keys()) - set(FEATURES)
+    if extra:
+        warnings.warn(f"Лишние признаки проигнорированы: {sorted(extra)}", stacklevel=2)
+    
     for feature in FEATURES:
-        if feature not in app:
-            errors.append(f"Отсутствует признак: {feature}")
+        # Если признака нет или он None, ставим NaN (для заполнения медианой)
+        if feature not in app or app[feature] is None:
+            cleaned[feature] = np.nan
             continue
         
         raw = app[feature]
+        
+        # Защита от boolean (True/False)
+        if isinstance(raw, bool):
+            errors.append(f"{feature}: boolean недопустим")
+            continue
+            
         try:
             value = float(raw)
         except (TypeError, ValueError):
             errors.append(f"{feature}: не число ({raw!r})")
             continue
         
-        if math.isnan(value):
-            errors.append(f"{feature}: NaN недопустим")
-            continue
+        # Защита от бесконечности
         if math.isinf(value):
             errors.append(f"{feature}: бесконечность недопустима")
             continue
-        if value < 0:
-            errors.append(f"{feature}: отрицательное значение ({value})")
-            continue
-        if value > MAX_VALUES[feature]:
-            errors.append(f"{feature}: слишком большое значение ({value})")
-            continue
+            
+        # Если это не NaN, проверяем диапазоны
+        if not math.isnan(value):
+            if value < 0:
+                errors.append(f"{feature}: отрицательное значение ({value})")
+                continue
+            if value > MAX_VALUES[feature]:
+                errors.append(f"{feature}: слишком большое значение ({value})")
+                continue
         
         cleaned[feature] = value
-    
-    # Лишние ключи игнорируем с предупреждением
-    extra = set(app.keys()) - set(FEATURES)
-    if extra:
-        warnings.warn(f"Лишние признаки проигнорированы: {sorted(extra)}", stacklevel=2)
     
     if errors:
         raise ValueError("; ".join(errors))

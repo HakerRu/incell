@@ -45,7 +45,7 @@ def generate_20_cases():
     cases.append({
         "type": "validation_error", 
         "description": "NaN в доходе", 
-        "data": {**GOOD_BASE, "MonthlyIncome": float("nan")}
+        "data": {**GOOD_BASE, "MonthlyIncome": None}
     })
     cases.append({
         "type": "validation_error", 

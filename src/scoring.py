@@ -7,7 +7,8 @@ import numpy as np
 import pandas as pd
 import shap
 
-from src.preprocess import validate_application, FEATURES
+from src.config import FEATURES
+from src.preprocess import validate_application
 
 # Пути к артефактам
 MODEL_DIR = Path("models")
@@ -78,18 +79,23 @@ def score_application(application: dict, return_shap_full: bool = False) -> dict
         shap_vals = shap_vals[-len(FEATURES):]
     
     # Топ-3 по абсолютному значению
-    top_indices = np.argsort(np.abs(shap_vals))[-3:][::-1]
+    # ... внутри score_application ...
+    
+    # Топ-3 по абсолютному значению
+    top_indices = np.argsort(np.abs(shap_vals), kind="stable")[-3:][::-1]
     top_factors = []
     for idx in top_indices:
         top_factors.append({
             "feature": FEATURES[idx],
-            "direction": "negative" if shap_vals[idx] > 0 else "positive",
+            # Исправляем логику направления: если SHAP > 0, риск растет
+            "direction": "increases_risk" if shap_vals[idx] > 0 else "decreases_risk",
             "importance": float(abs(shap_vals[idx])),
         })
     
+    # Возвращаем risk_score как в спецификации (вместо probability)
     result = {
-        "decision": decision,
-        "probability": proba,
+        "decision": "отказ" if proba >= threshold else "одобрение", # Как в SPEC
+        "risk_score": proba,  # Вместо probability
         "threshold": threshold,
         "top_factors": top_factors,
     }

@@ -3,8 +3,9 @@ import json
 import pandas as pd
 from src.scoring import score_application, _load
 
-# Загружаем модель и конфиг
-_load()
+# Загружаем порог из конфига
+with open("models/config.json", "r") as f:
+    threshold = json.load(f)["threshold"]
 
 # Читаем датасет (берем первые 2000 строк для скорости)
 df = pd.read_csv("data/cs-training.csv").head(15000)
@@ -36,7 +37,7 @@ for index, row in df.iterrows():
             app[k] = 0.0 # Для простоты в демо
             
     res = score_application(app)
-    prob = res["probability"]
+    prob = res["risk_score"]
     
     # 1. Ищем явный отказ (риск > 0.85)
     if clear_reject is None and prob > 0.75:
@@ -53,7 +54,7 @@ for index, row in df.iterrows():
 print("\n=== КЕЙС 1: ЯВНЫЙ ОТКАЗ ===")
 if clear_reject:
     print(json.dumps(clear_reject["app"], indent=4, ensure_ascii=False))
-    print(f"Вероятность: {clear_reject['res']['probability']:.4f}")
+    print(f"Вероятность: {clear_reject['res']['risk_score']:.4f}")
     print("Топ-факторы:", clear_reject['res']['top_factors'])
 else:
     print("Не нашли. Попробуй увеличить выборку (head(5000)).")
@@ -61,7 +62,7 @@ else:
 print("\n=== КЕЙС 2: ПОГРАНИЧНЫЙ СЛУЧАЙ ===")
 if borderline:
     print(json.dumps(borderline["app"], indent=4, ensure_ascii=False))
-    print(f"Вероятность: {borderline['res']['probability']:.4f}")
+    print(f"Вероятность: {borderline['res']['risk_score']:.4f}")
     print("Топ-факторы:", borderline['res']['top_factors'])
 else:
     print("Не нашли. Попробуй расширить диапазон (например, 0.15 - 0.25).")
