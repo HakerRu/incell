@@ -34,11 +34,6 @@ data/*.zip
 data/*.pkl
 data/*.parquet
 
-# Модели (они генерируются скриптом, не нужно их пушить)
-models/*.pkl
-models/*.json
-*.pkl
-
 # Переменные окружения и секреты (API-ключи GigaChat и т.д.)
 .env
 .env.local
