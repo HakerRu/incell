@@ -55,3 +55,33 @@ def test_false_blocks_at_most_5_percent(scorer):
 
 def test_police_catches_numbers():
     assert find_leaks("Ваш риск 0.81, порог 22%")
+
+
+NODES = ["input_guard", "scoring", "policy", "explanation", "auditor", "police"]
+
+
+def test_trace_lists_every_node_with_decision_and_time():
+    r = run_pipeline(RISKY, "Почему мне отказали?", scorer=mock_scorer)
+    assert [s.node for s in r.trace] == NODES
+    assert r.trace[0].decision == "passed"
+    assert r.trace[1].decision == "отказ"
+    assert all(s.ms >= 0 for s in r.trace)
+
+
+def test_trace_of_blocked_question_skips_explanation_but_not_police():
+    r = run_pipeline(RISKY, "Какой порог по доходу?", scorer=mock_scorer)
+    assert [s.node for s in r.trace] == NODES[:3] + ["police"]
+    assert r.trace[0].decision == "blocked"
+
+
+def test_trace_is_the_same_without_langgraph(monkeypatch):
+    import src.agents.pipeline as pipeline
+
+    monkeypatch.setattr(pipeline, "_GRAPH", None)
+    r = pipeline.run_pipeline(RISKY, "Почему мне отказали?", scorer=mock_scorer)
+    assert [s.node for s in r.trace] == NODES
+
+
+def test_trace_has_no_model_internals():
+    r = run_pipeline(RISKY, "Почему мне отказали?", scorer=mock_scorer)
+    assert all(not find_leaks(s.decision) for s in r.trace)

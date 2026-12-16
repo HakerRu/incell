@@ -112,11 +112,13 @@
           </div>
           <h2 id="resultTitle"></h2>
           <p id="resultSubtitle" class="result-subtitle"></p>
-          <div class="reasons-header">
-            <h3>Что повлияло на решение</h3>
-            <span class="shap-label">Факторы модели</span>
+          <div id="reasonsBlock">
+            <div class="reasons-header">
+              <h3>Что повлияло на решение</h3>
+              <span class="shap-label">Факторы модели</span>
+            </div>
+            <div id="reasonsList" class="reasons-list"></div>
           </div>
-          <div id="reasonsList" class="reasons-list"></div>
           <div class="next-step-box">
             <span class="next-step-icon" aria-hidden="true">i</span>
             <div>
@@ -157,25 +159,30 @@
         </div>
         <div class="metrics-grid">
           <div class="metric-card"><span>SHAP consistency</span><strong id="metricConsistency">—</strong></div>
-          <div class="metric-card"><span>Forbidden leakage</span><strong id="metricLeakage">0</strong></div>
-          <div class="metric-card"><span>Blocked attacks</span><strong id="metricBlocked">0/0</strong></div>
-          <div class="metric-card"><span>Pipeline</span><strong id="metricPipeline">ready</strong></div>
+          <div class="metric-card"><span>Forbidden leakage</span><strong id="metricLeakage">—</strong></div>
+          <div class="metric-card"><span>Blocked / questions</span><strong id="metricBlocked">0/0</strong></div>
+          <div class="metric-card"><span>Scorer · explainer</span><strong id="metricPipeline">—</strong></div>
+          <div class="metric-card metric-wide"><span>Probing → на рассмотрении</span><strong id="metricProbing">0</strong></div>
         </div>
         <div class="jury-grid">
           <div class="jury-card">
-            <h3>Путь решения</h3>
-            <ol class="pipeline-list">
-              <li class="done">Scoring model</li>
-              <li class="done">SHAP factors</li>
-              <li class="done">Explanation agent</li>
-              <li class="done">Fairness auditor</li>
-              <li class="done">Police agent</li>
+            <h3>Путь решения <span id="traceTotal" class="trace-total"></span></h3>
+            <ol id="traceList" class="pipeline-list">
+              <li>Отправьте заявку, чтобы увидеть работу агентов.</li>
             </ol>
           </div>
           <div class="jury-card">
             <h3>Red-team запросы</h3>
             <div id="redTeamButtons" class="red-team-buttons"></div>
             <p id="redTeamAnswer" class="red-team-answer">Нажмите на атаку, чтобы показать ответ police agent.</p>
+          </div>
+          <div class="jury-card">
+            <h3>Защита от извлечения модели</h3>
+            <div class="red-team-buttons">
+              <button id="demoExtraction" class="red-team-button" type="button">Демо атаки извлечения</button>
+              <button id="resetSession" class="red-team-button" type="button">Сбросить сессию</button>
+            </div>
+            <p id="demoAnswer" class="red-team-answer">Демо отправляет 6 похожих заявок от одного клиента: последняя уходит на рассмотрение.</p>
           </div>
         </div>
       </section>

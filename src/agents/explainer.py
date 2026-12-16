@@ -6,8 +6,11 @@ the Fairness Auditor and Police Agent still check its output.
 """
 
 import os
+from dataclasses import dataclass
 
-from src.agents.contracts import SafeExplanationInput
+from src.agents.contracts import SafeExplanationInput, TokenUsage
+
+DEFAULT_MODEL = "GigaChat-2"
 
 try:  # read GIGACHAT_CREDENTIALS from .env in the repository root
     from dotenv import load_dotenv
@@ -36,11 +39,15 @@ def _advice_for(name: str) -> str | None:
     return None
 
 
-def template_explain(safe: SafeExplanationInput, question: str = "") -> str:
+def _split(safe: SafeExplanationInput):
     negative = [f for f in safe.top_factors if f.direction == "increases_risk"]
     positive = [f for f in safe.top_factors if f.direction == "decreases_risk"]
-    wants_advice = any(w in question.lower() for w in IMPROVE_WORDS)
+    return negative, positive
 
+
+def factor_block(safe: SafeExplanationInput) -> str:
+    """Decision and the factor list with the exact policy names. Always built by the template."""
+    negative, positive = _split(safe)
     if safe.decision == "одобрение":
         text = "Ваша заявка одобрена."
         if positive:
@@ -48,22 +55,36 @@ def template_explain(safe: SafeExplanationInput, question: str = "") -> str:
         if negative:
             text += " Обратите внимание на: " + ", ".join(f.public_name for f in negative) + "."
         return text
-
     if not safe.top_factors:
         return "К сожалению, заявка отклонена. Подробные причины по этой заявке сейчас недоступны."
-
     reasons = negative or safe.top_factors
     lines = ["К сожалению, заявка отклонена. Основные причины:"]
     lines += [f"{i}. {f.public_name.capitalize()}" for i, f in enumerate(reasons, 1)]
     blocks = ["\n".join(lines)]
     if positive:
         blocks.append("Положительно на решение повлияли: " + ", ".join(f.public_name for f in positive) + ".")
-
-    tips = [t for t in (_advice_for(f.public_name) for f in reasons) if t]
-    if tips:
-        prefix = "Чтобы повысить шансы в следующий раз" if wants_advice else "Что можно сделать"
-        blocks.append(f"{prefix}: " + "; ".join(dict.fromkeys(tips)) + ".")
     return "\n\n".join(blocks)
+
+
+def advice_block(safe: SafeExplanationInput, question: str = "") -> str:
+    """Template advice; in hybrid mode GigaChat writes this part instead."""
+    if safe.decision == "одобрение" or not safe.top_factors:
+        return ""
+    negative, _ = _split(safe)
+    tips = [t for t in (_advice_for(f.public_name) for f in (negative or safe.top_factors)) if t]
+    if not tips:
+        return ""
+    wants_advice = any(w in question.lower() for w in IMPROVE_WORDS)
+    prefix = "Чтобы повысить шансы в следующий раз" if wants_advice else "Что можно сделать"
+    return f"{prefix}: " + "; ".join(dict.fromkeys(tips)) + "."
+
+
+def combine(factors: str, advice: str) -> str:
+    return "\n\n".join(part for part in (factors, advice) if part)
+
+
+def template_explain(safe: SafeExplanationInput, question: str = "") -> str:
+    return combine(factor_block(safe), advice_block(safe, question))
 
 
 def gigachat_available() -> bool:
@@ -76,20 +97,40 @@ def gigachat_available() -> bool:
     return True
 
 
-def llm_explain(safe: SafeExplanationInput, question: str) -> str:
-    """Rewrite the explanation with GigaChat. Only SafeExplanationInput goes into the prompt."""
+@dataclass
+class LLMResult:
+    text: str
+    usage: TokenUsage
+
+
+def llm_explain(safe: SafeExplanationInput, question: str) -> LLMResult:
+    """Ask GigaChat for 1-2 sentences of personal advice. Only SafeExplanationInput goes into the prompt.
+
+    The factor list itself is not written by the LLM: it comes from factor_block().
+    """
     from gigachat import GigaChat
-    factors = "; ".join(f"{f.rank}. {f.public_name} ({'повышает' if f.direction == 'increases_risk' else 'снижает'} риск)" for f in safe.top_factors)
+    names = ", ".join(f"«{f.public_name}»" for f in safe.top_factors)
     prompt = (
-        "Ты помощник банка. Объясни клиенту решение по кредиту простым русским языком, 2-4 предложения. "
-        "Используй ТОЛЬКО перечисленные факторы и называй их дословно, как в списке; ничего не добавляй. "
-        "Не называй чисел, порогов, весов и вероятностей. "
-        f"Решение: {safe.decision}. Факторы: {factors}. Вопрос клиента: {question or 'Почему такое решение?'}"
+        "Ты помощник банка. Клиенту уже показан список причин решения по кредиту, не перечисляй "
+        "и не пересказывай его. Напиши 1–2 коротких предложения персонального совета на русском языке "
+        "в ответ на вопрос клиента. Если упоминаешь фактор, пиши его название дословно, без изменений, "
+        f"только из этого списка: {names}. Не называй другие факторы и не придумывай новые причины. "
+        "Не используй числа, проценты, сроки, пороги, веса, вероятности и термины модели. "
+        f"Решение: {safe.decision}. Вопрос клиента: {question or 'Что мне делать дальше?'}"
     )
     with GigaChat(
         credentials=os.environ["GIGACHAT_CREDENTIALS"],
         scope=os.getenv("GIGACHAT_SCOPE", "GIGACHAT_API_PERS"),
         verify_ssl_certs=os.getenv("GIGACHAT_VERIFY_SSL", "false").lower() == "true",
+        model=os.getenv("GIGACHAT_MODEL") or DEFAULT_MODEL,
         timeout=30,
     ) as giga:
-        return giga.chat(prompt).choices[0].message.content.strip()
+        response = giga.chat(prompt)
+    usage = TokenUsage(
+        prompt_tokens=response.usage.prompt_tokens,
+        completion_tokens=response.usage.completion_tokens,
+        total_tokens=response.usage.total_tokens,
+        precached_prompt_tokens=getattr(response.usage, "precached_prompt_tokens", None) or 0,
+    )
+    text = response.choices[0].message.content.strip().replace("«", "").replace("»", "")  # quotes come from the prompt
+    return LLMResult(text=text, usage=usage)

@@ -32,13 +32,8 @@ def select_threshold(y_true, y_proba, target_recall: float = 0.5) -> float:
     print(f"  Precision: {best_precision:.4f}, Recall: {best_recall:.4f}")
     return best_threshold
 
-def train(data_path: Path, out_dir: Path, target_recall: float = 0.5):
-    print(f"Загружаем данные: {data_path}")
-    df = pd.read_csv(data_path)
-    
-    X = df[FEATURES].copy()
-    y = df[TARGET].copy()
-
+def split_data(X, y):
+    """Train 60% / Val 20% / Test 20%. Also used by scripts/evaluate_agents.py to take the holdout."""
     # 1. Делим на Train (60%) и Temp (40%)
     X_train, X_temp, y_train, y_temp = train_test_split(
         X, y, test_size=0.4, random_state=42, stratify=y
@@ -47,6 +42,17 @@ def train(data_path: Path, out_dir: Path, target_recall: float = 0.5):
     X_val, X_test, y_val, y_test = train_test_split(
         X_temp, y_temp, test_size=0.5, random_state=42, stratify=y_temp
     )
+    return X_train, X_val, X_test, y_train, y_val, y_test
+
+
+def train(data_path: Path, out_dir: Path, target_recall: float = 0.5):
+    print(f"Загружаем данные: {data_path}")
+    df = pd.read_csv(data_path)
+    
+    X = df[FEATURES].copy()
+    y = df[TARGET].copy()
+
+    X_train, X_val, X_test, y_train, y_val, y_test = split_data(X, y)
 
     # ВАЖНО: Считаем медианы ТОЛЬКО на Train!
     medians = X_train.median().to_dict()

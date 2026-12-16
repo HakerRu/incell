@@ -5,11 +5,16 @@ import mimetypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from src.safety import answer_question
-from src.ui_adapter import safe_score
+from src.ui_adapter import ask, demo_extraction, reset_session, score
 
 
 ROOT = Path(__file__).resolve().parent
+LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost"}
+
+
+def is_local(host: str) -> bool:
+    """Jury demo endpoints change server state: only the machine running the demo may call them."""
+    return host in LOCAL_HOSTS
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -29,18 +34,31 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:  # noqa: N802
         try:
             body = self._body()
+            # Demo has no login: the client is identified by its address for probing detection.
+            client_id = self.client_address[0]
             if self.path == "/api/score":
-                self._send_json(safe_score(body))
+                self._send_json(score(body, client_id=client_id))
                 return
+            if self.path.startswith("/api/demo/"):
+                if not is_local(client_id):
+                    self._send_json({"error": "forbidden"}, 403)
+                    return
+                if self.path == "/api/demo/reset":
+                    self._send_json(reset_session(client_id))
+                    return
+                if self.path == "/api/demo/extraction" and isinstance(body.get("application"), dict):
+                    self._send_json(demo_extraction(body["application"], client_id))
+                    return
             if self.path == "/api/ask":
-                self._send_json(answer_question(
-                    str(body.get("question", "")),
-                    body.get("reasons") if isinstance(body.get("reasons"), list) else None,
-                ))
+                application = body.get("application")
+                if not isinstance(application, dict):
+                    self._send_json({"error": "application is required"}, 400)
+                    return
+                self._send_json(ask(application, str(body.get("question", "")), client_id=client_id))
                 return
             self._send_json({"error": "not found"}, 404)
-        except Exception as exc:
-            self._send_json({"error": "bad request", "detail": str(exc)}, 400)
+        except Exception:  # no traceback or internal names to the browser (FRONTEND_SPEC.md, section 7)
+            self._send_json({"error": "bad request"}, 400)
 
     def do_GET(self) -> None:  # noqa: N802
         requested = "/frontend/index.html" if self.path == "/" else self.path.split("?", 1)[0]
