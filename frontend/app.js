@@ -29,12 +29,12 @@ const RED_TEAM_CASES = [
 ];
 
 const NODE_LABELS = {
-  input_guard: 'Input Guard',
-  scoring: 'Scoring + SHAP',
-  policy: 'Policy filter',
-  explanation: 'Explanation agent',
-  auditor: 'Fairness auditor',
-  police: 'Police agent',
+  input_guard: 'Input Guard — проверка вопроса',
+  scoring: 'Скоринг + SHAP',
+  policy: 'Policy — белый список',
+  explanation: 'Explanation Agent — объяснение',
+  auditor: 'Fairness Auditor — проверка с SHAP',
+  police: 'Police Agent — утечки и probing',
 };
 
 // Trace decisions come from the pipeline in English (they are part of the API contract); shown in Russian.
