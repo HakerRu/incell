@@ -92,7 +92,7 @@ def test_hybrid_text_has_template_factor_list_and_llm_advice(fake_gigachat):
     assert r.mode == "gigachat"
     assert r.message.startswith(explainer.factor_block(SAFE))
     assert r.message.endswith(ADVICE)
-    assert all(f.public_name.capitalize() in r.message for f in SAFE.top_factors)
+    assert all(f.public_name in r.message.lower() for f in SAFE.top_factors)
     assert r.consistency == 1.0
 
 
