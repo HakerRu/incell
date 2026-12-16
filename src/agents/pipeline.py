@@ -46,6 +46,7 @@ class State(TypedDict, total=False):
     leaks: list
     trace: list
     tokens: object
+    use_llm: bool
 
 
 Node = Callable[[State], State]
@@ -95,11 +96,13 @@ def policy_node(state: State) -> State:
 
 @traced("explanation", lambda s, o: o["mode"])
 def explanation_node(state: State) -> State:
+    """Hybrid: the factor list is always the template's; GigaChat writes only the advice."""
     safe, question = state["safe"], state.get("question", "")
-    if explainer.gigachat_available():
+    if state.get("use_llm", True) and safe.top_factors and explainer.gigachat_available():
         try:
             result = explainer.llm_explain(safe, question)
-            return {"text": result.text, "mode": "gigachat", "tokens": result.usage}
+            text = explainer.combine(explainer.factor_block(safe), result.text)
+            return {"text": text, "mode": "gigachat", "tokens": result.usage}
         except Exception:
             pass
     return {"text": explainer.template_explain(safe, question), "mode": "template"}
@@ -157,11 +160,12 @@ def _run_sequential(state: State) -> State:
     return state
 
 
-def run_pipeline(application: dict, question: str = "", scorer: Optional[Scorer] = None) -> FinalResponse:
-    """Entry point for the UI."""
+def run_pipeline(application: dict, question: str = "", scorer: Optional[Scorer] = None,
+                 use_llm: bool = True) -> FinalResponse:
+    """Entry point for the UI. use_llm=False forces the template (no GigaChat call)."""
     if scorer is None:
         scorer, _ = default_scorer()
-    state: State = {"application": application, "question": question, "scorer": scorer}
+    state: State = {"application": application, "question": question, "scorer": scorer, "use_llm": use_llm}
     state = dict(_GRAPH.invoke(state)) if _GRAPH is not None else _run_sequential(state)
 
     safe = state["safe"]
