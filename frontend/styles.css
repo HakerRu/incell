@@ -70,6 +70,7 @@ h3 { margin-bottom: 0; font-size: 16px; }
 .result-badge { padding: 7px 10px; border-radius: 999px; font-size: 11px; font-weight: 800; }
 .result-badge.reject { color: var(--danger); background: var(--danger-soft); }
 .result-badge.approve { color: var(--sber-green-dark); background: var(--sber-green-soft); }
+.result-badge.review { color: #8a5a00; background: #fff4d6; }
 .result-card h2 { margin-top: 20px; font-size: 27px; }
 .result-subtitle { margin: 9px 0 22px; color: var(--muted); font-size: 14px; line-height: 1.45; }
 .reasons-header { align-items: center; margin-bottom: 10px; }
@@ -96,6 +97,7 @@ h3 { margin-bottom: 0; font-size: 16px; }
 .jury-panel .eyebrow, .jury-panel h2 { color: white; }
 .jury-panel .live-dot { color: #b7f4c1; background: rgba(71,196,91,.16); }
 .metrics-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 18px 0; }
+.metric-wide { grid-column: span 2; }
 .metric-card, .jury-card { padding: 13px; border: 1px solid rgba(183,244,193,.16); border-radius: 14px; background: rgba(255,255,255,.06); }
 .metric-card span { display: block; color: #9dc2a4; font-size: 10px; }
 .metric-card strong { display: block; margin-top: 6px; color: white; font-size: 20px; }

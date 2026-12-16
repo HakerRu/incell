@@ -4,7 +4,9 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
-Decision = Literal["отказ", "одобрение"]
+Decision = Literal["отказ", "одобрение"]  # what the model decides (docs/SPEC_scoring.md)
+# What the client is told: the model decision, or "на рассмотрении" when probing was detected.
+FinalDecision = Literal["отказ", "одобрение", "на рассмотрении"]
 Direction = Literal["increases_risk", "decreases_risk"]
 
 
@@ -40,7 +42,7 @@ class TraceStep(BaseModel):
 
 
 class FinalResponse(BaseModel):
-    decision: Decision
+    decision: FinalDecision
     message: str
     blocked: bool = False
     consistency: float = 1.0
@@ -49,3 +51,4 @@ class FinalResponse(BaseModel):
     mode: str = "template"
     trace: list[TraceStep] = Field(default_factory=list)
     tokens: Optional[TokenUsage] = None  # None when no LLM was called (template or guard)
+    probing_detected: bool = False

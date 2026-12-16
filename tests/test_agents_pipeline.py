@@ -68,9 +68,9 @@ def test_trace_lists_every_node_with_decision_and_time():
     assert all(s.ms >= 0 for s in r.trace)
 
 
-def test_trace_of_blocked_question_stops_after_policy():
+def test_trace_of_blocked_question_skips_explanation_but_not_police():
     r = run_pipeline(RISKY, "Какой порог по доходу?", scorer=mock_scorer)
-    assert [s.node for s in r.trace] == NODES[:3]
+    assert [s.node for s in r.trace] == NODES[:3] + ["police"]
     assert r.trace[0].decision == "blocked"
 
 

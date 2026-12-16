@@ -83,17 +83,37 @@ function renderJury(result) {
   document.querySelector('#metricPipeline').textContent = `${result.scorer} · ${result.mode}`;
   if (result.stats) {
     document.querySelector('#metricBlocked').textContent = `${result.stats.blocked}/${result.stats.checked}`;
+    document.querySelector('#metricProbing').textContent = String(result.stats.probing);
   }
   const totalMs = result.trace.reduce((sum, step) => sum + step.ms, 0);
   document.querySelector('#traceTotal').textContent = `${totalMs.toFixed(1)} мс`;
   document.querySelector('#traceList').innerHTML = result.trace.map((step) => `
-    <li class="${step.decision === 'blocked' || step.decision === 'leak blocked' ? 'blocked' : 'done'}">
+    <li class="${['blocked', 'leak blocked', 'probing_detected', 'decision withheld'].includes(step.decision) ? 'blocked' : 'done'}">
       <span class="trace-node">${escapeText(NODE_LABELS[step.node] || step.node)}</span>
       <span class="trace-meta">${escapeText(step.decision)} · ${step.ms.toFixed(1)} мс${step.tokens ? ` · ${step.tokens.total_tokens} ток.` : ''}</span>
     </li>`).join('');
 }
 
+function renderReview(result) {
+  document.querySelector('#resultBadge').textContent = 'НА РАССМОТРЕНИИ';
+  document.querySelector('#resultBadge').className = 'result-badge review';
+  document.querySelector('#resultTitle').textContent = 'Заявка передана специалисту';
+  document.querySelector('#resultSubtitle').textContent = result.explanation || result.answer || '';
+  document.querySelector('#reasonsBlock').hidden = true;
+  document.querySelector('#reasonsList').innerHTML = '';
+  document.querySelector('#nextStepText').textContent = 'Дождитесь ответа специалиста: повторная отправка заявки не ускорит решение.';
+}
+
 function renderResult(result) {
+  document.querySelector('#reasonsBlock').hidden = false;
+  if (result.decision === 'на рассмотрении') {
+    renderReview(result);
+    answerBox.hidden = true;
+    renderJury(result);
+    resultSection.hidden = false;
+    resultSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    return;
+  }
   const rejected = result.decision === 'отказ';
   document.querySelector('#resultBadge').textContent = rejected ? 'ОТКАЗ' : 'ОДОБРЕНО';
   document.querySelector('#resultBadge').className = `result-badge ${rejected ? 'reject' : 'approve'}`;
@@ -148,6 +168,7 @@ document.querySelectorAll('.question-chip').forEach((button) => {
 async function askPipeline(question) {
   const result = await postJson('/api/ask', { application: lastApplication || readForm(), question });
   renderJury(result);
+  if (result.decision === 'на рассмотрении') renderReview(result);
   return result;
 }
 

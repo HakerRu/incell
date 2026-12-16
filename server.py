@@ -28,15 +28,17 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:  # noqa: N802
         try:
             body = self._body()
+            # Demo has no login: the client is identified by its address for probing detection.
+            client_id = self.client_address[0]
             if self.path == "/api/score":
-                self._send_json(score(body))
+                self._send_json(score(body, client_id=client_id))
                 return
             if self.path == "/api/ask":
                 application = body.get("application")
                 if not isinstance(application, dict):
                     self._send_json({"error": "application is required"}, 400)
                     return
-                self._send_json(ask(application, str(body.get("question", ""))))
+                self._send_json(ask(application, str(body.get("question", "")), client_id=client_id))
                 return
             self._send_json({"error": "not found"}, 404)
         except Exception:  # no traceback or internal names to the browser (FRONTEND_SPEC.md, section 7)

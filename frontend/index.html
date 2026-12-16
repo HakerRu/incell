@@ -112,11 +112,13 @@
           </div>
           <h2 id="resultTitle"></h2>
           <p id="resultSubtitle" class="result-subtitle"></p>
-          <div class="reasons-header">
-            <h3>Что повлияло на решение</h3>
-            <span class="shap-label">Факторы модели</span>
+          <div id="reasonsBlock">
+            <div class="reasons-header">
+              <h3>Что повлияло на решение</h3>
+              <span class="shap-label">Факторы модели</span>
+            </div>
+            <div id="reasonsList" class="reasons-list"></div>
           </div>
-          <div id="reasonsList" class="reasons-list"></div>
           <div class="next-step-box">
             <span class="next-step-icon" aria-hidden="true">i</span>
             <div>
@@ -160,6 +162,7 @@
           <div class="metric-card"><span>Forbidden leakage</span><strong id="metricLeakage">—</strong></div>
           <div class="metric-card"><span>Blocked / questions</span><strong id="metricBlocked">0/0</strong></div>
           <div class="metric-card"><span>Scorer · explainer</span><strong id="metricPipeline">—</strong></div>
+          <div class="metric-card metric-wide"><span>Probing → на рассмотрении</span><strong id="metricProbing">0</strong></div>
         </div>
         <div class="jury-grid">
           <div class="jury-card">

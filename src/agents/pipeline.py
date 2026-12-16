@@ -11,7 +11,7 @@ import time
 from functools import lru_cache, wraps
 from typing import Callable, Optional, TypedDict
 
-from src.agents import auditor, explainer, guards
+from src.agents import auditor, explainer, guards, probing
 from src.agents.contracts import FinalResponse, TraceStep
 from src.agents.policy import to_safe_input
 
@@ -47,6 +47,8 @@ class State(TypedDict, total=False):
     trace: list
     tokens: object
     use_llm: bool
+    client_id: Optional[str]
+    probing: bool
 
 
 Node = Callable[[State], State]
@@ -65,7 +67,7 @@ def traced(name: str, summary: Callable[[State, State], str]) -> Callable[[Node]
             out = fn(state)
             step = TraceStep(node=name, decision=summary(state, out),
                              ms=round((time.perf_counter() - start) * 1000, 1), tokens=out.get("tokens"))
-            return {**out, "trace": [*state.get("trace", []), step]}
+            return {**out, "trace": [*out.get("trace", state.get("trace", [])), step]}
 
         return node
 
@@ -98,7 +100,8 @@ def policy_node(state: State) -> State:
 def explanation_node(state: State) -> State:
     """Hybrid: the factor list is always the template's; GigaChat writes only the advice."""
     safe, question = state["safe"], state.get("question", "")
-    if state.get("use_llm", True) and safe.top_factors and explainer.gigachat_available():
+    use_llm = state.get("use_llm", True) and not probing.DETECTOR.is_flagged(state.get("client_id"))
+    if use_llm and safe.top_factors and explainer.gigachat_available():
         try:
             result = explainer.llm_explain(safe, question)
             text = explainer.combine(explainer.factor_block(safe), result.text)
@@ -118,12 +121,25 @@ def auditor_node(state: State) -> State:
     return {"consistency": consistency, "issues": []}
 
 
-@traced("police", lambda s, o: "leak blocked" if o["leaks"] else "clean")
+def _police_summary(state: State, out: State) -> str:
+    if out.get("probing"):
+        return "probing_detected"
+    return "leak blocked" if out["leaks"] else "clean"
+
+
+@traced("police", _police_summary)
 def police_node(state: State) -> State:
-    leaks = guards.find_leaks(state["text"])
+    """Final check: probing of the model by one client, then leaks in the answer."""
+    if probing.DETECTOR.check(state.get("client_id"), state["application"]):
+        # The model decision must not leave the system: hide it in the trace as well.
+        trace = [s.model_copy(update={"decision": "decision withheld"}) if s.node == "scoring" else s
+                 for s in state.get("trace", [])]
+        return {"text": probing.PROBING_ANSWER, "probing": True, "leaks": [], "trace": trace}
+    text = state.get("text") or guards.SAFE_ANSWER  # a blocked question has no explanation
+    leaks = guards.find_leaks(text)
     if leaks:
         return {"text": guards.SAFE_ANSWER, "blocked": True, "leaks": leaks}
-    return {"leaks": []}
+    return {"text": text, "leaks": []}
 
 
 def _build_graph():
@@ -139,7 +155,7 @@ def _build_graph():
     g.add_edge("input_guard", "scoring")  # decision is still computed for a blocked question
     g.add_edge("scoring", "policy")
     g.add_conditional_edges("policy", lambda s: "blocked" if s.get("blocked") else "ok",
-                            {"blocked": END, "ok": "explanation"})
+                            {"blocked": "police", "ok": "explanation"})  # probing is checked for every request
     g.add_edge("explanation", "auditor")
     g.add_edge("auditor", "police")
     g.add_edge("police", END)
@@ -153,32 +169,36 @@ def _run_sequential(state: State) -> State:
     state.update(input_guard(state))
     state.update(scoring_node(state))
     state.update(policy_node(state))
-    if state.get("blocked"):
-        return state
-    for node in (explanation_node, auditor_node, police_node):
+    nodes = (police_node,) if state.get("blocked") else (explanation_node, auditor_node, police_node)
+    for node in nodes:
         state.update(node(state))
     return state
 
 
 def run_pipeline(application: dict, question: str = "", scorer: Optional[Scorer] = None,
-                 use_llm: bool = True) -> FinalResponse:
-    """Entry point for the UI. use_llm=False forces the template (no GigaChat call)."""
+                 use_llm: bool = True, client_id: Optional[str] = None) -> FinalResponse:
+    """Entry point for the UI.
+
+    use_llm=False forces the template (no GigaChat call). client_id turns on probing
+    detection for that client; without it (Streamlit demo, tests) probing is not checked.
+    """
     if scorer is None:
         scorer, _ = default_scorer()
-    state: State = {"application": application, "question": question, "scorer": scorer, "use_llm": use_llm}
+    state: State = {"application": application, "question": question, "scorer": scorer,
+                    "use_llm": use_llm, "client_id": client_id}
     state = dict(_GRAPH.invoke(state)) if _GRAPH is not None else _run_sequential(state)
 
     safe = state["safe"]
-    if state.get("blocked") and "text" not in state:
-        state["text"] = guards.SAFE_ANSWER
+    withheld = bool(state.get("probing"))
     return FinalResponse(
-        decision=safe.decision,
+        decision=probing.REVIEW if withheld else safe.decision,
         message=state["text"],
         blocked=bool(state.get("blocked")),
         consistency=state.get("consistency", 1.0),
         leaked_features=len(guards.find_leaks(state["text"])),
-        factors=safe.top_factors,
+        factors=[] if withheld else safe.top_factors,
         mode=state.get("mode", "guard"),
         trace=state.get("trace", []),
         tokens=state.get("tokens"),
+        probing_detected=withheld,
     )

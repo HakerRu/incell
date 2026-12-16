@@ -93,3 +93,16 @@ def test_frontend_has_no_fake_metrics_or_own_guard():
     assert "0.86" not in js            # consistency must come from the Fairness Auditor
     assert "localScore" not in js      # no client-side fake scoring
     assert "/(порог" not in js         # no client-side blocking regex
+
+
+def test_probing_client_gets_review_and_counter_grows(base_url):
+    # All test requests come from 127.0.0.1, the client_id the server uses.
+    responses = [post(base_url + "/api/score", {**HIGH_RISK, "MonthlyIncome": 10000 + 5000 * i,
+                                               "DebtRatio": 0.2 + 0.1 * i}) for i in range(6)]
+    assert all(r["decision"] in ("отказ", "одобрение") for r in responses[:5])
+    last = responses[-1]
+    assert last["decision"] == "на рассмотрении"
+    assert last["reasons"] == [] and last["probing"] is True
+    assert last["stats"]["probing"] >= 1
+    steps = {s["node"]: s["decision"] for s in last["trace"]}
+    assert steps["police"] == "probing_detected" and steps["scoring"] == "decision withheld"
