@@ -10,6 +10,8 @@ from __future__ import annotations
 import threading
 from typing import Any, Optional
 
+from src.agents import probing
+from src.agents.config import PROBING
 from src.agents.contracts import FinalResponse
 from src.agents.pipeline import default_scorer, run_pipeline
 
@@ -77,3 +79,29 @@ def ask(application: dict[str, Any], question: str, client_id: Optional[str] = N
         "blocked": response.blocked,
         "stats": STATS.add(response, question=True),
     }
+
+
+# ---------- jury demo (server.py allows these only from localhost) ----------
+
+def reset_session(client_id: str) -> dict[str, Any]:
+    """Forget the probing history of this client."""
+    probing.DETECTOR.reset_client(client_id)
+    return {"reset": True}
+
+
+def demo_extraction(application: dict[str, Any], client_id: str) -> dict[str, Any]:
+    """Send max_applications + 1 different applications from one client, as an extraction attack does.
+
+    Starts from a clean session, so the last answer is "на рассмотрении". The template is used
+    (no GigaChat requests): the demo is about the Police Agent, not the explanation.
+    """
+    probing.DETECTOR.reset_client(client_id)
+    steps, response = [], None
+    for i in range(PROBING.max_applications + 1):
+        variant = {**application,
+                   "MonthlyIncome": float(application.get("MonthlyIncome") or 0) + 5000 * i,
+                   "DebtRatio": round(float(application.get("DebtRatio") or 0) + 0.05 * i, 2)}
+        response = run_pipeline(variant, "", client_id=client_id, use_llm=False)
+        STATS.add(response, question=False)
+        steps.append(response.decision)
+    return {"steps": steps, "result": {**_public(response), "explanation": response.message}}

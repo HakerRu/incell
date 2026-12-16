@@ -2,6 +2,7 @@
 
 import json
 import threading
+import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -106,3 +107,41 @@ def test_probing_client_gets_review_and_counter_grows(base_url):
     assert last["stats"]["probing"] >= 1
     steps = {s["node"]: s["decision"] for s in last["trace"]}
     assert steps["police"] == "probing_detected" and steps["scoring"] == "decision withheld"
+
+
+def _status_of(url: str, payload: dict) -> int:
+    try:
+        post(url, payload)
+        return 200
+    except urllib.error.HTTPError as error:
+        return error.code
+
+
+def test_demo_extraction_sends_six_applications_and_ends_in_review(base_url):
+    result = post(base_url + "/api/demo/extraction", {"application": HIGH_RISK})
+    assert len(result["steps"]) == 6
+    assert all(step in ("отказ", "одобрение") for step in result["steps"][:5])
+    assert result["steps"][-1] == "на рассмотрении"
+    assert result["result"]["decision"] == "на рассмотрении" and result["result"]["probing"] is True
+
+
+def test_reset_session_clears_probing_for_this_client(base_url):
+    post(base_url + "/api/demo/extraction", {"application": HIGH_RISK})
+    assert post(base_url + "/api/score", HIGH_RISK)["decision"] == "на рассмотрении"
+    assert post(base_url + "/api/demo/reset", {}) == {"reset": True}
+    assert post(base_url + "/api/score", HIGH_RISK)["decision"] in ("отказ", "одобрение")
+
+
+def test_demo_endpoints_work_only_from_localhost(base_url, monkeypatch):
+    import server
+
+    monkeypatch.setattr(server, "is_local", lambda host: False)
+    assert _status_of(base_url + "/api/demo/reset", {}) == 403
+    assert _status_of(base_url + "/api/demo/extraction", {"application": HIGH_RISK}) == 403
+
+
+def test_is_local():
+    import server
+
+    assert server.is_local("127.0.0.1") and server.is_local("::1")
+    assert not server.is_local("192.168.1.5") and not server.is_local("10.0.0.7")

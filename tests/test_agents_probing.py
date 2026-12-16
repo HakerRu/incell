@@ -123,3 +123,13 @@ def test_without_client_id_probing_is_off():
     responses = _probe(None, n=8)
     assert not any(r.probing_detected for r in responses)
     assert probing.DETECTOR.detected == 0
+
+
+def test_reset_client_clears_only_that_client():
+    d = detector()
+    for i in range(6):
+        d.check("a", distinct(i))
+        d.check("b", distinct(i))
+    d.reset_client("a")
+    assert not d.is_flagged("a") and not d.check("a", BASE)
+    assert d.is_flagged("b")

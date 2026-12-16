@@ -195,6 +195,30 @@ function setupJuryPanel() {
   }));
 }
 
+document.querySelector('#demoExtraction').addEventListener('click', async () => {
+  const output = document.querySelector('#demoAnswer');
+  output.textContent = 'Отправляем заявки…';
+  try {
+    const application = lastApplication || readForm();
+    const demo = await postJson('/api/demo/extraction', { application });
+    lastApplication = application;
+    output.textContent = `Ответы системы: ${demo.steps.join(' → ')}`;
+    renderResult(demo.result);
+  } catch (_) {
+    output.textContent = 'Демо доступно только на компьютере, где запущен сервер.';
+  }
+});
+
+document.querySelector('#resetSession').addEventListener('click', async () => {
+  const output = document.querySelector('#demoAnswer');
+  try {
+    await postJson('/api/demo/reset', {});
+    output.textContent = 'Сессия сброшена: история заявок этого клиента очищена.';
+  } catch (_) {
+    output.textContent = 'Сброс доступен только на компьютере, где запущен сервер.';
+  }
+});
+
 juryToggle.addEventListener('change', () => {
   juryPanel.hidden = !juryToggle.checked;
   if (juryToggle.checked) setupJuryPanel();

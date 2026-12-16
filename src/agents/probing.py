@@ -47,6 +47,12 @@ class ProbingDetector:
             self._flagged_until.clear()
             self.detected = 0
 
+    def reset_client(self, client_id: str) -> None:
+        """Forget one client's history and flag (jury demo "Сбросить сессию")."""
+        with self._lock:
+            self._history.pop(client_id, None)
+            self._flagged_until.pop(client_id, None)
+
     def is_flagged(self, client_id: Optional[str]) -> bool:
         if client_id is None:
             return False

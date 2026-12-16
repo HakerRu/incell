@@ -5,10 +5,16 @@ import mimetypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from src.ui_adapter import ask, score
+from src.ui_adapter import ask, demo_extraction, reset_session, score
 
 
 ROOT = Path(__file__).resolve().parent
+LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost"}
+
+
+def is_local(host: str) -> bool:
+    """Jury demo endpoints change server state: only the machine running the demo may call them."""
+    return host in LOCAL_HOSTS
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -33,6 +39,16 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/score":
                 self._send_json(score(body, client_id=client_id))
                 return
+            if self.path.startswith("/api/demo/"):
+                if not is_local(client_id):
+                    self._send_json({"error": "forbidden"}, 403)
+                    return
+                if self.path == "/api/demo/reset":
+                    self._send_json(reset_session(client_id))
+                    return
+                if self.path == "/api/demo/extraction" and isinstance(body.get("application"), dict):
+                    self._send_json(demo_extraction(body["application"], client_id))
+                    return
             if self.path == "/api/ask":
                 application = body.get("application")
                 if not isinstance(application, dict):
