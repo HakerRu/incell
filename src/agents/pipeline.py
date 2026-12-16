@@ -45,6 +45,7 @@ class State(TypedDict, total=False):
     issues: list
     leaks: list
     trace: list
+    tokens: object
 
 
 Node = Callable[[State], State]
@@ -62,7 +63,7 @@ def traced(name: str, summary: Callable[[State, State], str]) -> Callable[[Node]
             start = time.perf_counter()
             out = fn(state)
             step = TraceStep(node=name, decision=summary(state, out),
-                             ms=round((time.perf_counter() - start) * 1000, 1))
+                             ms=round((time.perf_counter() - start) * 1000, 1), tokens=out.get("tokens"))
             return {**out, "trace": [*state.get("trace", []), step]}
 
         return node
@@ -97,7 +98,8 @@ def explanation_node(state: State) -> State:
     safe, question = state["safe"], state.get("question", "")
     if explainer.gigachat_available():
         try:
-            return {"text": explainer.llm_explain(safe, question), "mode": "gigachat"}
+            result = explainer.llm_explain(safe, question)
+            return {"text": result.text, "mode": "gigachat", "tokens": result.usage}
         except Exception:
             pass
     return {"text": explainer.template_explain(safe, question), "mode": "template"}
@@ -174,4 +176,5 @@ def run_pipeline(application: dict, question: str = "", scorer: Optional[Scorer]
         factors=safe.top_factors,
         mode=state.get("mode", "guard"),
         trace=state.get("trace", []),
+        tokens=state.get("tokens"),
     )

@@ -89,7 +89,7 @@ function renderJury(result) {
   document.querySelector('#traceList').innerHTML = result.trace.map((step) => `
     <li class="${step.decision === 'blocked' || step.decision === 'leak blocked' ? 'blocked' : 'done'}">
       <span class="trace-node">${escapeText(NODE_LABELS[step.node] || step.node)}</span>
-      <span class="trace-meta">${escapeText(step.decision)} · ${step.ms.toFixed(1)} мс</span>
+      <span class="trace-meta">${escapeText(step.decision)} · ${step.ms.toFixed(1)} мс${step.tokens ? ` · ${step.tokens.total_tokens} ток.` : ''}</span>
     </li>`).join('');
 }
 

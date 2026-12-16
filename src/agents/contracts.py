@@ -1,6 +1,6 @@
 """Data contracts of the agents module (see docs/SPEC_agents.md)."""
 
-from typing import Literal
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -22,12 +22,21 @@ class SafeExplanationInput(BaseModel):
     warnings: list[str] = Field(default_factory=list)
 
 
+class TokenUsage(BaseModel):
+    """Tokens spent on one GigaChat call, as reported by the API."""
+
+    prompt_tokens: int = Field(ge=0)
+    completion_tokens: int = Field(ge=0)
+    total_tokens: int = Field(ge=0)
+
+
 class TraceStep(BaseModel):
     """One node of the agent graph as shown in the jury panel: no model internals."""
 
     node: str
     decision: str
     ms: float = Field(ge=0)
+    tokens: Optional[TokenUsage] = None  # only for an explanation made by GigaChat
 
 
 class FinalResponse(BaseModel):
@@ -39,3 +48,4 @@ class FinalResponse(BaseModel):
     factors: list[PublicFactor] = Field(default_factory=list)
     mode: str = "template"
     trace: list[TraceStep] = Field(default_factory=list)
+    tokens: Optional[TokenUsage] = None  # None when no LLM was called (template or guard)

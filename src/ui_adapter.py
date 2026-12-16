@@ -54,6 +54,7 @@ def _public(response: FinalResponse) -> dict[str, Any]:
         "mode": response.mode,
         "scorer": scorer_mode,
         "trace": [step.model_dump() for step in response.trace],
+        "tokens": response.tokens.model_dump() if response.tokens else None,
     }
 
 

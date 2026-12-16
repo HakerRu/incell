@@ -70,6 +70,7 @@ def test_score_returns_trace_of_every_node(base_url):
     for step in result["trace"]:
         assert isinstance(step["decision"], str) and step["decision"]
         assert step["ms"] >= 0
+    assert result["tokens"] is None  # template mode in tests: no LLM call, no tokens
 
 
 def test_responses_have_no_model_internals(base_url):

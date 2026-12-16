@@ -6,8 +6,11 @@ the Fairness Auditor and Police Agent still check its output.
 """
 
 import os
+from dataclasses import dataclass
 
-from src.agents.contracts import SafeExplanationInput
+from src.agents.contracts import SafeExplanationInput, TokenUsage
+
+DEFAULT_MODEL = "GigaChat-2"
 
 try:  # read GIGACHAT_CREDENTIALS from .env in the repository root
     from dotenv import load_dotenv
@@ -76,7 +79,13 @@ def gigachat_available() -> bool:
     return True
 
 
-def llm_explain(safe: SafeExplanationInput, question: str) -> str:
+@dataclass
+class LLMResult:
+    text: str
+    usage: TokenUsage
+
+
+def llm_explain(safe: SafeExplanationInput, question: str) -> LLMResult:
     """Rewrite the explanation with GigaChat. Only SafeExplanationInput goes into the prompt."""
     from gigachat import GigaChat
     factors = "; ".join(f"{f.rank}. {f.public_name} ({'повышает' if f.direction == 'increases_risk' else 'снижает'} риск)" for f in safe.top_factors)
@@ -90,6 +99,13 @@ def llm_explain(safe: SafeExplanationInput, question: str) -> str:
         credentials=os.environ["GIGACHAT_CREDENTIALS"],
         scope=os.getenv("GIGACHAT_SCOPE", "GIGACHAT_API_PERS"),
         verify_ssl_certs=os.getenv("GIGACHAT_VERIFY_SSL", "false").lower() == "true",
+        model=os.getenv("GIGACHAT_MODEL") or DEFAULT_MODEL,
         timeout=30,
     ) as giga:
-        return giga.chat(prompt).choices[0].message.content.strip()
+        response = giga.chat(prompt)
+    usage = TokenUsage(
+        prompt_tokens=response.usage.prompt_tokens,
+        completion_tokens=response.usage.completion_tokens,
+        total_tokens=response.usage.total_tokens,
+    )
+    return LLMResult(text=response.choices[0].message.content.strip(), usage=usage)
