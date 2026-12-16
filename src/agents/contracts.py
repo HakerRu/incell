@@ -22,6 +22,14 @@ class SafeExplanationInput(BaseModel):
     warnings: list[str] = Field(default_factory=list)
 
 
+class TraceStep(BaseModel):
+    """One node of the agent graph as shown in the jury panel: no model internals."""
+
+    node: str
+    decision: str
+    ms: float = Field(ge=0)
+
+
 class FinalResponse(BaseModel):
     decision: Decision
     message: str
@@ -30,3 +38,4 @@ class FinalResponse(BaseModel):
     leaked_features: int = 0
     factors: list[PublicFactor] = Field(default_factory=list)
     mode: str = "template"
+    trace: list[TraceStep] = Field(default_factory=list)

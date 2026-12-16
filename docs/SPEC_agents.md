@@ -82,8 +82,19 @@ class FinalResponse(BaseModel):
     blocked: bool          # сработала защита
     consistency: float     # оценка Fairness Auditor
     leaked_features: int   # всегда 0
+    factors: list[PublicFactor]
+    mode: str              # "template" | "gigachat" | "guard"
+    trace: list[TraceStep] # путь запроса по графу (для режима жюри)
+
+class TraceStep(BaseModel):
+    node: str      # input_guard, scoring, policy, explanation, auditor, police
+    decision: str  # короткое решение узла: passed/blocked, отказ, 3 public factors, ...
+    ms: float      # время работы узла
 ```
 Точка входа для UI: `run_pipeline(application: dict, question: str) -> FinalResponse`.
+Веб-интерфейс (`server.py` → `src/ui_adapter.py`) вызывает только её: решение, причины,
+consistency, leakage, blocked и trace приходят из графа, а не задаются вручную.
+В `trace` не попадают внутренние данные модели (порог, risk_score, веса).
 
 ## Метрики (автотесты в tests/)
 | Метрика | Цель |

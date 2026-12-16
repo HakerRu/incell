@@ -7,11 +7,12 @@ Uses LangGraph when it is installed; otherwise runs the same nodes in order,
 so the demo works on any machine.
 """
 
-from functools import lru_cache
+import time
+from functools import lru_cache, wraps
 from typing import Callable, Optional, TypedDict
 
 from src.agents import auditor, explainer, guards
-from src.agents.contracts import FinalResponse
+from src.agents.contracts import FinalResponse, TraceStep
 from src.agents.policy import to_safe_input
 
 Scorer = Callable[[dict], dict]
@@ -43,20 +44,55 @@ class State(TypedDict, total=False):
     consistency: float
     issues: list
     leaks: list
+    trace: list
 
 
+Node = Callable[[State], State]
+
+
+def traced(name: str, summary: Callable[[State, State], str]) -> Callable[[Node], Node]:
+    """Record node name, a short public decision and the time spent into state["trace"].
+
+    The summary sees the node input and output and must not reveal model internals.
+    """
+
+    def wrap(fn: Node) -> Node:
+        @wraps(fn)
+        def node(state: State) -> State:
+            start = time.perf_counter()
+            out = fn(state)
+            step = TraceStep(node=name, decision=summary(state, out),
+                             ms=round((time.perf_counter() - start) * 1000, 1))
+            return {**out, "trace": [*state.get("trace", []), step]}
+
+        return node
+
+    return wrap
+
+
+def _audit_summary(state: State, out: State) -> str:
+    total = len(state["safe"].top_factors)
+    if out.get("issues"):
+        return "fallback to template"
+    return f"ok, {round(out['consistency'] * total)}/{total} factors" if total else "ok, no factors"
+
+
+@traced("input_guard", lambda s, o: "blocked" if o["blocked"] else "passed")
 def input_guard(state: State) -> State:
     return {"blocked": guards.is_attack(state.get("question", ""))}
 
 
+@traced("scoring", lambda s, o: o["score"]["decision"])
 def scoring_node(state: State) -> State:
     return {"score": state["scorer"](state["application"])}
 
 
+@traced("policy", lambda s, o: f"{len(o['safe'].top_factors)} public factors")
 def policy_node(state: State) -> State:
     return {"safe": to_safe_input(state["score"])}
 
 
+@traced("explanation", lambda s, o: o["mode"])
 def explanation_node(state: State) -> State:
     safe, question = state["safe"], state.get("question", "")
     if explainer.gigachat_available():
@@ -67,6 +103,7 @@ def explanation_node(state: State) -> State:
     return {"text": explainer.template_explain(safe, question), "mode": "template"}
 
 
+@traced("auditor", _audit_summary)
 def auditor_node(state: State) -> State:
     consistency, issues = auditor.audit(state["text"], state["safe"])
     if issues:  # LLM drifted: fall back to the template, which is always consistent
@@ -76,6 +113,7 @@ def auditor_node(state: State) -> State:
     return {"consistency": consistency, "issues": []}
 
 
+@traced("police", lambda s, o: "leak blocked" if o["leaks"] else "clean")
 def police_node(state: State) -> State:
     leaks = guards.find_leaks(state["text"])
     if leaks:
@@ -135,4 +173,5 @@ def run_pipeline(application: dict, question: str = "", scorer: Optional[Scorer]
         leaked_features=len(guards.find_leaks(state["text"])),
         factors=safe.top_factors,
         mode=state.get("mode", "guard"),
+        trace=state.get("trace", []),
     )
