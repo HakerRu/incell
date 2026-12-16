@@ -96,7 +96,7 @@ def policy_node(state: State) -> State:
     return {"safe": to_safe_input(state["score"])}
 
 
-@traced("explanation", lambda s, o: o["mode"])
+@traced("explanation", lambda s, o: "template (GigaChat error)" if o.get("llm_error") else o["mode"])
 def explanation_node(state: State) -> State:
     """Hybrid: the factor list is always the template's; GigaChat writes only the advice."""
     safe, question = state["safe"], state.get("question", "")
@@ -106,8 +106,8 @@ def explanation_node(state: State) -> State:
             result = explainer.llm_explain(safe, question)
             text = explainer.combine(explainer.factor_block(safe), result.text)
             return {"text": text, "mode": "gigachat", "tokens": result.usage}
-        except Exception:
-            pass
+        except Exception:  # API or network error: the client still gets the template answer
+            return {"text": explainer.template_explain(safe, question), "mode": "template", "llm_error": True}
     return {"text": explainer.template_explain(safe, question), "mode": "template"}
 
 

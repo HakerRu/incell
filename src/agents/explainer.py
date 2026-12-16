@@ -130,6 +130,7 @@ def llm_explain(safe: SafeExplanationInput, question: str) -> LLMResult:
         prompt_tokens=response.usage.prompt_tokens,
         completion_tokens=response.usage.completion_tokens,
         total_tokens=response.usage.total_tokens,
+        precached_prompt_tokens=getattr(response.usage, "precached_prompt_tokens", None) or 0,
     )
     text = response.choices[0].message.content.strip().replace("«", "").replace("»", "")  # quotes come from the prompt
     return LLMResult(text=text, usage=usage)

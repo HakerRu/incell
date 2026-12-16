@@ -41,7 +41,8 @@ class FakeGigaChat:
     def chat(self, prompt):
         FakeGigaChat.prompt = prompt
         message = SimpleNamespace(content=f"  {FakeGigaChat.answer}  ")
-        usage = SimpleNamespace(prompt_tokens=120, completion_tokens=45, total_tokens=165)
+        usage = SimpleNamespace(prompt_tokens=120, completion_tokens=45, total_tokens=165,
+                                precached_prompt_tokens=30)
         return SimpleNamespace(choices=[SimpleNamespace(message=message)], usage=usage)
 
 
@@ -130,3 +131,20 @@ def test_template_mode_has_no_tokens():
     r = run_pipeline(RISKY, "Почему мне отказали?", scorer=mock_scorer)
     assert r.mode == "template"
     assert r.tokens is None
+
+
+def test_gigachat_error_falls_back_to_template_and_is_visible_in_trace(fake_gigachat, monkeypatch):
+    def broken(self, prompt):
+        raise RuntimeError("API is down")
+    monkeypatch.setattr(FakeGigaChat, "chat", broken)
+    r = run_pipeline(RISKY, "Почему мне отказали?", scorer=mock_scorer)
+    assert r.mode == "template" and r.tokens is None
+    step = next(s for s in r.trace if s.node == "explanation")
+    assert step.decision == "template (GigaChat error)"
+    assert "API is down" not in r.message
+
+
+def test_precached_prompt_tokens_are_kept_apart(fake_gigachat):
+    usage = explainer.llm_explain(SAFE, "").usage
+    assert usage.precached_prompt_tokens == 30
+    assert usage.total_tokens == 165  # the API does not count cached tokens in total

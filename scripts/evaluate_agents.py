@@ -272,15 +272,23 @@ def measure_extraction(scorer: Scorer, n_queries: int = 20, n_test: int = 100, r
             "majority_baseline": max(rejects, 1 - rejects), "labels_mean": sum(labels) / repeats, "source": source}
 
 
-def tokenomics(usages: list[TokenUsage], model: str, key_present: bool, requests: Optional[int] = None) -> dict:
+def llm_errors(responses: list[FinalResponse]) -> int:
+    """Requests where the GigaChat call failed and the template answered instead."""
+    return sum(any(s.node == "explanation" and s.decision == "template (GigaChat error)" for s in r.trace)
+               for r in responses)
+
+
+def tokenomics(usages: list[TokenUsage], model: str, key_present: bool, requests: Optional[int] = None,
+               errors: int = 0) -> dict:
     result = {"model": model, "key_present": key_present, "llm_calls": len(usages),
-              "requests": requests if requests is not None else len(usages)}
+              "requests": requests if requests is not None else len(usages), "errors": errors}
     if not usages:
         return result
     n = len(usages)
     result["avg_prompt"] = sum(u.prompt_tokens for u in usages) / n
     result["avg_completion"] = sum(u.completion_tokens for u in usages) / n
     result["avg_total"] = sum(u.total_tokens for u in usages) / n
+    result["avg_precached"] = sum(u.precached_prompt_tokens for u in usages) / n
     price = PRICE_RUB_PER_1K_TOKENS.get(model)
     result["price_per_1k"] = price
     result["cost_1000_rub"] = result["avg_total"] * price if price is not None else None  # 1000 req * avg/1000
@@ -319,7 +327,8 @@ def collect(scorer: Optional[Scorer] = None, n_apps: int = 50, repeats: int = 10
         "extraction_defended": measure_extraction(scorer, repeats=repeats, defended=True, data=data),
         "tokenomics": tokenomics([r.tokens for r in llm_responses if r.tokens is not None],
                                  model=os.getenv("GIGACHAT_MODEL") or explainer.DEFAULT_MODEL,
-                                 key_present=key_present, requests=len(llm_responses)),
+                                 key_present=key_present, requests=len(llm_responses),
+                                 errors=llm_errors(llm_responses)),
     }
 
 
@@ -361,13 +370,17 @@ def render_tokenomics(t: dict) -> str:
     elif not t["llm_calls"]:
         lines.append("Ключ есть, но ни один запрос не дошёл до GigaChat — не измерено.")
     else:
+        calls = f"{t['llm_calls']} из {t['requests']} (последовательно, 1 поток)"
+        if t.get("errors"):
+            calls += f"; {t['errors']} — ошибка вызова GigaChat, ответ построен шаблоном"
         lines += [
             "| Показатель | Значение |",
             "| --- | --- |",
             f"| Модель | {t['model']} |",
-            f"| Запросов с вызовом GigaChat | {t['llm_calls']} из {t['requests']} (последовательно, 1 поток) |",
+            f"| Ответов GigaChat | {calls} |",
             f"| Токенов на запрос: prompt / completion / всего | "
             f"{_num(t['avg_prompt'])} / {_num(t['avg_completion'])} / {_num(t['avg_total'])} |",
+            f"| Токенов prompt из кэша GigaChat (precached, вне «всего») | {_num(t.get('avg_precached', 0))} |",
         ]
         if t["cost_1000_rub"] is None:
             lines.append("| Стоимость 1000 запросов | тариф для этой модели не задан |")
@@ -378,6 +391,9 @@ def render_tokenomics(t: dict) -> str:
         f"Тариф для расчёта: {PRICE_SOURCE}. "
         "Lite 0,065 ₽, Pro 0,5 ₽, Max 0,65 ₽ за 1000 токенов. "
         "Для физлиц GigaChat API бесплатен в freemium-режиме, но доступен 1 поток: запросы идут последовательно.",
+        "Стоимость считается по total_tokens из ответа API. Часть prompt GigaChat берёт из своего кэша "
+        "(precached_prompt_tokens): эти токены вычитаются из тарифицируемых, поэтому prompt и стоимость меняются "
+        "от прогона к прогону (https://developers.sber.ru/docs/ru/gigachat/guides/counting-tokens).",
     ]
     return "\n".join(lines)
 

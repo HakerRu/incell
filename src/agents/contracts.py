@@ -30,6 +30,7 @@ class TokenUsage(BaseModel):
     prompt_tokens: int = Field(ge=0)
     completion_tokens: int = Field(ge=0)
     total_tokens: int = Field(ge=0)
+    precached_prompt_tokens: int = Field(default=0, ge=0)  # prompt tokens served from GigaChat's cache
 
 
 class TraceStep(BaseModel):

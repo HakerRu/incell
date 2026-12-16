@@ -162,3 +162,27 @@ def test_report_without_key_says_not_measured():
     report = ev.render_report(_metrics(llm=False))
     rows = [line for line in report.splitlines() if "GigaChat" in line and line.startswith("|")]
     assert len(rows) == 2 and all("нет ключа — не измерено" in row for row in rows)
+
+
+def test_gigachat_errors_are_counted_and_shown():
+    ok = TokenUsage(prompt_tokens=100, completion_tokens=20, total_tokens=120)
+    t = ev.tokenomics([ok] * 48, model="GigaChat-2", key_present=True, requests=50, errors=2)
+    assert t["errors"] == 2
+    text = ev.render_tokenomics(t)
+    assert "48 из 50" in text
+    assert "2 — ошибка вызова GigaChat, ответ построен шаблоном" in text
+
+
+def test_llm_errors_are_read_from_the_trace():
+    def response(decision):
+        return FinalResponse(decision="отказ", message="m", blocked=False, consistency=1.0, leaked_features=0,
+                             trace=[TraceStep(node="explanation", decision=decision, ms=1.0)])
+    rs = [response("gigachat"), response("template (GigaChat error)"), response("template")]
+    assert ev.llm_errors(rs) == 1
+
+
+def test_tokenomics_shows_cached_prompt_tokens():
+    u = TokenUsage(prompt_tokens=70, completion_tokens=25, total_tokens=95, precached_prompt_tokens=60)
+    t = ev.tokenomics([u, u], model="GigaChat-2", key_present=True)
+    assert t["avg_precached"] == 60
+    assert "из кэша" in ev.render_tokenomics(t)
