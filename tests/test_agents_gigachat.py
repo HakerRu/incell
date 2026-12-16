@@ -12,7 +12,7 @@ import pytest
 from src.agents import explainer
 from src.agents.mock_scoring import score_application as mock_scorer
 from src.agents.pipeline import run_pipeline
-from src.agents.policy import ALLOWED_FEATURES, to_safe_input
+from src.agents.policy import ALL_PUBLIC_NAMES, ALLOWED_FEATURES, OPPOSITE, to_safe_input
 
 RISKY = {
     "RevolvingUtilizationOfUnsecuredLines": 0.95, "NumberOfTime30-59DaysPastDueNotWorse": 2,
@@ -105,13 +105,13 @@ def test_tokens_reach_final_response_and_trace(fake_gigachat):
 
 def test_invented_factor_in_advice_falls_back_to_template(fake_gigachat):
     top = {f.public_name for f in SAFE.top_factors}
-    invented = next(name for name in ALLOWED_FEATURES.values() if name not in top)
+    invented = next(name for name in ALL_PUBLIC_NAMES if name not in top and OPPOSITE[name] not in top)
     fake_gigachat.answer = f"Также важно: {invented}."
     r = run_pipeline(RISKY, "Почему мне отказали?", scorer=mock_scorer)
     assert r.mode == "template"
     assert r.message == explainer.template_explain(SAFE, "Почему мне отказали?")
     assert r.tokens.total_tokens == 165  # spent even though the answer was rejected
-    assert next(s for s in r.trace if s.node == "auditor").decision == "fallback to template"
+    assert next(s for s in r.trace if s.node == "auditor").decision == "fallback to template: invented_factor"
 
 
 def test_leaky_advice_is_stopped_by_police(fake_gigachat):

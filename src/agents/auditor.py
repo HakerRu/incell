@@ -1,7 +1,7 @@
 """Fairness Auditor: checks the explanation against the real top SHAP factors."""
 
 from src.agents.contracts import SafeExplanationInput
-from src.agents.policy import ALLOWED_FEATURES
+from src.agents.policy import ALL_PUBLIC_NAMES, OPPOSITE
 
 
 def _key(name: str) -> str:
@@ -9,11 +9,18 @@ def _key(name: str) -> str:
     return name.lower().strip()
 
 
+def direction_errors(text: str, safe: SafeExplanationInput) -> int:
+    """How many top factors are named in the text with the opposite direction."""
+    low = text.lower()
+    return sum(_key(OPPOSITE[f.public_name]) in low for f in safe.top_factors if f.public_name in OPPOSITE)
+
+
 def audit(text: str, safe: SafeExplanationInput) -> tuple[float, list[str]]:
     """Return (consistency 0..1, issues).
 
     consistency = share of the top factors mentioned in the text.
-    An issue is raised for any allowed factor mentioned that is NOT in the top factors (invented reason).
+    Issues: a top factor named with the opposite direction (direction_error), an allowed
+    factor that is not in the top factors (invented_factor), fewer than 2 of the top factors.
     """
     low = text.lower()
     issues: list[str] = []
@@ -24,8 +31,17 @@ def audit(text: str, safe: SafeExplanationInput) -> tuple[float, list[str]]:
     mentioned = [n for n in top_names if n in low]
     consistency = len(mentioned) / len(top_names)
 
-    for name in ALLOWED_FEATURES.values():
-        if _key(name) not in top_names and _key(name) in low:
+    opposite_of_top = set()
+    for f in safe.top_factors:
+        opposite = _key(OPPOSITE.get(f.public_name, ""))
+        if opposite:
+            opposite_of_top.add(opposite)
+            if opposite in low:
+                issues.append(f"direction_error: {f.public_name}")
+
+    for name in ALL_PUBLIC_NAMES:
+        key = _key(name)
+        if key not in top_names and key not in opposite_of_top and key in low:
             issues.append(f"invented_factor: {name}")
 
     if len(top_names) >= 2 and len(mentioned) < 2:

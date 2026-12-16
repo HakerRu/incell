@@ -77,7 +77,7 @@ def traced(name: str, summary: Callable[[State, State], str]) -> Callable[[Node]
 def _audit_summary(state: State, out: State) -> str:
     total = len(state["safe"].top_factors)
     if out.get("issues"):
-        return "fallback to template"
+        return "fallback to template: " + ", ".join(sorted({i.split(":")[0] for i in out["issues"]}))
     return f"ok, {round(out['consistency'] * total)}/{total} factors" if total else "ok, no factors"
 
 

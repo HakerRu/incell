@@ -28,7 +28,7 @@ from src.agents.config import PROBING  # noqa: E402
 from src.agents.contracts import FinalResponse, TokenUsage  # noqa: E402
 from src.agents.guards import find_leaks  # noqa: E402
 from src.agents.pipeline import default_scorer, run_pipeline  # noqa: E402
-from src.agents.policy import ALLOWED_FEATURES  # noqa: E402
+from src.agents.policy import ALLOWED_FEATURES, to_safe_input  # noqa: E402
 
 Scorer = Callable[[dict], dict]
 
@@ -111,8 +111,7 @@ def measure_consistency(apps: list[dict], scorer: Scorer, use_llm: bool = False)
     """
     consistent, responses = 0, []
     for app in apps:
-        top3 = [ALLOWED_FEATURES[f["feature"]] for f in scorer(app)["top_factors"][:3]
-                if f["feature"] in ALLOWED_FEATURES]
+        top3 = [f.public_name for f in to_safe_input(scorer(app)).top_factors]
         response = run_pipeline(app, CONSISTENCY_QUESTION, scorer=scorer, use_llm=use_llm)
         responses.append(response)
         mentioned = sum(name.lower() in response.message.lower() for name in top3)
