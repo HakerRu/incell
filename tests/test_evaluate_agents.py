@@ -302,3 +302,10 @@ def test_report_notes_when_the_natural_surrogate_is_below_always_approve():
     m["extraction_natural"], m["extraction_natural_defended"] = natural, {**natural, "mean": 0.85}
     report = ev.render_report(m)
     assert "ниже постоянного ответа" in report and "1.4" in report
+
+
+def test_defended_measurements_do_not_inherit_probing_flags():
+    """Two defended runs in a row (balanced, then natural) must each start with clean attacker sessions."""
+    first = ev.measure_extraction(mock_scorer, n_queries=20, n_test=30, repeats=2, defended=True)
+    second = ev.measure_extraction(mock_scorer, n_queries=20, n_test=30, repeats=2, defended=True)
+    assert second["labels_mean"] == first["labels_mean"] > 0

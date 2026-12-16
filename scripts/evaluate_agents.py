@@ -284,6 +284,8 @@ def measure_extraction(scorer: Scorer, n_queries: int = 20, n_test: int = 400, r
     accuracies, labels = [], []
     for i in range(repeats):
         client = f"eval-attacker-{i}" if defended else None
+        if client:
+            probing.DETECTOR.reset_client(client)  # each run is a new attacker: no flag from an earlier measurement
         if data is None:
             queries = synthetic_applications(n_queries, SEED + 1 + i)
         elif isinstance(data["queries"], list):
@@ -490,7 +492,9 @@ def render_latency(m: dict) -> str:
         if not lat:
             return NOT_MEASURED
         st = lat["total"] if node is None else lat["nodes"].get(node)
-        return "—" if st is None else f"{st['p50']:.0f} / {st['p95']:.0f}"
+        if st is None:
+            return "—"
+        return " / ".join("<1" if st[k] < 0.5 else f"{st[k]:.0f}" for k in ("p50", "p95"))
 
     nodes = list(tpl["nodes"]) + [n for n in (llm or {}).get("nodes", {}) if n not in tpl["nodes"]]
     llm_n = f"{llm['n']} запросов, последовательно" if llm else "не вызывался"
