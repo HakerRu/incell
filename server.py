@@ -5,8 +5,7 @@ import mimetypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from src.safety import answer_question
-from src.ui_adapter import safe_score
+from src.ui_adapter import ask, score
 
 
 ROOT = Path(__file__).resolve().parent
@@ -30,17 +29,18 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = self._body()
             if self.path == "/api/score":
-                self._send_json(safe_score(body))
+                self._send_json(score(body))
                 return
             if self.path == "/api/ask":
-                self._send_json(answer_question(
-                    str(body.get("question", "")),
-                    body.get("reasons") if isinstance(body.get("reasons"), list) else None,
-                ))
+                application = body.get("application")
+                if not isinstance(application, dict):
+                    self._send_json({"error": "application is required"}, 400)
+                    return
+                self._send_json(ask(application, str(body.get("question", ""))))
                 return
             self._send_json({"error": "not found"}, 404)
-        except Exception as exc:
-            self._send_json({"error": "bad request", "detail": str(exc)}, 400)
+        except Exception:  # no traceback or internal names to the browser (FRONTEND_SPEC.md, section 7)
+            self._send_json({"error": "bad request"}, 400)
 
     def do_GET(self) -> None:  # noqa: N802
         requested = "/frontend/index.html" if self.path == "/" else self.path.split("?", 1)[0]

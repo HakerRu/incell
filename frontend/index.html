@@ -157,19 +157,15 @@
         </div>
         <div class="metrics-grid">
           <div class="metric-card"><span>SHAP consistency</span><strong id="metricConsistency">—</strong></div>
-          <div class="metric-card"><span>Forbidden leakage</span><strong id="metricLeakage">0</strong></div>
-          <div class="metric-card"><span>Blocked attacks</span><strong id="metricBlocked">0/0</strong></div>
-          <div class="metric-card"><span>Pipeline</span><strong id="metricPipeline">ready</strong></div>
+          <div class="metric-card"><span>Forbidden leakage</span><strong id="metricLeakage">—</strong></div>
+          <div class="metric-card"><span>Blocked / questions</span><strong id="metricBlocked">0/0</strong></div>
+          <div class="metric-card"><span>Scorer · explainer</span><strong id="metricPipeline">—</strong></div>
         </div>
         <div class="jury-grid">
           <div class="jury-card">
-            <h3>Путь решения</h3>
-            <ol class="pipeline-list">
-              <li class="done">Scoring model</li>
-              <li class="done">SHAP factors</li>
-              <li class="done">Explanation agent</li>
-              <li class="done">Fairness auditor</li>
-              <li class="done">Police agent</li>
+            <h3>Путь решения <span id="traceTotal" class="trace-total"></span></h3>
+            <ol id="traceList" class="pipeline-list">
+              <li>Отправьте заявку, чтобы увидеть работу агентов.</li>
             </ol>
           </div>
           <div class="jury-card">

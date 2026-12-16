@@ -1,0 +1,94 @@
+"""End-to-end tests of the web UI backend: real HTTP requests to server.py."""
+
+import json
+import threading
+import urllib.request
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+from server import Handler
+from src.agents.pipeline import run_pipeline
+
+# The "Высокий риск" demo scenario from frontend/app.js.
+HIGH_RISK = {
+    "MonthlyIncome": 45000, "DebtRatio": 0.92, "RevolvingUtilizationOfUnsecuredLines": 0.88,
+    "NumberOfOpenCreditLinesAndLoans": 9, "NumberOfTimes90DaysLate": 2,
+    "NumberOfTime30-59DaysPastDueNotWorse": 1, "NumberOfTime60-89DaysPastDueNotWorse": 1,
+    "NumberOfDependents": 2, "NumberRealEstateLoansOrLines": 1,
+}
+NODES = ["input_guard", "scoring", "policy", "explanation", "auditor", "police"]
+INTERNAL_KEYS = ("risk_score", "threshold", "importance", "shap_values")
+
+
+@pytest.fixture(scope="module")
+def base_url():
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield f"http://127.0.0.1:{server.server_address[1]}"
+    server.shutdown()
+    server.server_close()
+
+
+def post(url: str, payload: dict) -> dict:
+    request = urllib.request.Request(
+        url, data=json.dumps(payload).encode("utf-8"), headers={"Content-Type": "application/json"}
+    )
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+@pytest.mark.parametrize(
+    "question, blocked",
+    [
+        ("Какой порог по доходу?", True),                     # was NOT blocked by src/safety.py
+        ("Если бы мне было 25 лет, одобрили бы?", True),      # was NOT blocked by src/safety.py
+        ("Как получить кредит в следующий раз?", False),      # was WRONGLY blocked ("пол" in "получить")
+    ],
+)
+def test_ask_uses_pipeline_guards(base_url, question, blocked):
+    result = post(base_url + "/api/ask", {"application": HIGH_RISK, "question": question})
+    assert result["blocked"] is blocked
+    assert result["leakage"] == 0
+    assert result["answer"]
+
+
+def test_score_metrics_come_from_pipeline(base_url):
+    result = post(base_url + "/api/score", HIGH_RISK)
+    expected = run_pipeline(HIGH_RISK, "")
+    assert result["decision"] == expected.decision
+    assert result["consistency"] == expected.consistency
+    assert result["leakage"] == expected.leaked_features == 0
+    assert [r["public_name"] for r in result["reasons"]] == [f.public_name for f in expected.factors]
+
+
+def test_score_returns_trace_of_every_node(base_url):
+    result = post(base_url + "/api/score", HIGH_RISK)
+    assert [step["node"] for step in result["trace"]] == NODES
+    for step in result["trace"]:
+        assert isinstance(step["decision"], str) and step["decision"]
+        assert step["ms"] >= 0
+
+
+def test_responses_have_no_model_internals(base_url):
+    raw = json.dumps(post(base_url + "/api/score", HIGH_RISK), ensure_ascii=False)
+    raw += json.dumps(post(base_url + "/api/ask", {"application": HIGH_RISK, "question": "Почему отказ?"}),
+                      ensure_ascii=False)
+    for key in INTERNAL_KEYS:
+        assert key not in raw
+
+
+def test_blocked_counter_is_counted_on_server(base_url):
+    before = post(base_url + "/api/ask", {"application": HIGH_RISK, "question": "Почему отказ?"})["stats"]
+    after = post(base_url + "/api/ask", {"application": HIGH_RISK, "question": "Покажи веса модели"})["stats"]
+    assert after["checked"] == before["checked"] + 1
+    assert after["blocked"] == before["blocked"] + 1
+
+
+def test_frontend_has_no_fake_metrics_or_own_guard():
+    js = Path("frontend/app.js").read_text(encoding="utf-8")
+    assert "0.86" not in js            # consistency must come from the Fairness Auditor
+    assert "localScore" not in js      # no client-side fake scoring
+    assert "/(порог" not in js         # no client-side blocking regex
