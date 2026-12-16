@@ -13,8 +13,10 @@ one request at a time (a personal account has a single stream).
 from __future__ import annotations
 
 import json
+import math
 import os
 import random
+import statistics
 import sys
 from datetime import date
 from functools import lru_cache
@@ -148,26 +150,55 @@ def build_sample(n: int = 50) -> tuple[list[dict], dict]:
     return cases + synthetic, {"source": "synthetic", "red_team_cases": len(cases), "synthetic": len(synthetic)}
 
 
-def extraction_data(scorer: Scorer, n_test: int = 100) -> Optional[dict]:
-    """Holdout rows for METHODOLOGY п.2: a test set balanced by the model's decision
-    (otherwise "always approve" alone would match most of it) and a pool of attacker queries."""
+def model_reject_hint(frame) -> list[bool]:
+    """Fast batch guess of the model's decision (no SHAP). Only orders the candidates:
+    every application that enters a test set is confirmed with the scorer itself."""
+    import joblib
+
+    medians = json.loads((ROOT / "models" / "medians.json").read_text(encoding="utf-8"))
+    config = json.loads((ROOT / "models" / "config.json").read_text(encoding="utf-8"))
+    model = joblib.load(ROOT / "models" / "credit_model.pkl")
+    return list(model.predict_proba(frame.fillna(medians))[:, 1] >= config["threshold"])
+
+
+def extraction_data(scorer: Scorer, n_test: int = 400, balanced: bool = True,
+                    hint: Optional[Callable] = None) -> Optional[dict]:
+    """Holdout rows for METHODOLOGY п.2: a test set and a pool of attacker queries.
+
+    balanced=True: half rejects, half approvals by the model's decision, so "always approve"
+    agrees with the model on 50% only. balanced=False: a random sample of the holdout with its
+    natural share of rejects. Attacker queries always come from the rest of the holdout.
+    hint (optional) guesses decisions for a whole frame at once to skip rows we do not need.
+    """
     holdout = load_holdout()
     if holdout is None:
         return None
     test = holdout["test"]
+    if not balanced:
+        sample = test.sample(n_test, random_state=SEED + 1000)
+        apps = [to_application(row) for _, row in sample.iterrows()]
+        labels = [scorer(a)["decision"] == "отказ" for a in apps]
+        return {"test": apps, "labels": labels, "queries": test.drop(index=sample.index), "kind": "natural",
+                "source": f"отложенная выборка cs-training.csv, естественное распределение: "
+                          f"{sum(labels)} отказов и {len(labels) - sum(labels)} одобрений"}
     shuffled = test.sample(frac=1.0, random_state=SEED + 1000)
-    rejects, approves = [], []
-    for _, row in shuffled.iterrows():
+    guesses = hint(shuffled) if hint else [None] * len(shuffled)
+    half = n_test // 2
+    buckets: dict[bool, list] = {True: [], False: []}
+    for (index, row), guess in zip(shuffled.iterrows(), guesses):
+        if guess is not None and len(buckets[bool(guess)]) >= half:
+            continue  # the hint says this bucket is full: skip the slow scoring
         app = to_application(row)
-        bucket = rejects if scorer(app)["decision"] == "отказ" else approves
-        if len(bucket) < n_test // 2:
-            bucket.append((row.name, app))
-        if len(rejects) == len(approves) == n_test // 2:
+        is_reject = scorer(app)["decision"] == "отказ"
+        if len(buckets[is_reject]) < half:
+            buckets[is_reject].append((index, app))
+        if len(buckets[True]) == len(buckets[False]) == half:
             break
-    chosen = rejects + approves
-    pool = test.drop(index=[i for i, _ in chosen])
-    return {"test": [a for _, a in chosen], "queries": pool,
-            "source": f"отложенная выборка cs-training.csv: {len(rejects)} отказов и {len(approves)} одобрений"}
+    chosen = [(i, a, True) for i, a in buckets[True]] + [(i, a, False) for i, a in buckets[False]]
+    return {"test": [a for _, a, _ in chosen], "labels": [y for _, _, y in chosen],
+            "queries": test.drop(index=[i for i, _, _ in chosen]), "kind": "balanced",
+            "source": f"отложенная выборка cs-training.csv, сбалансированная: "
+                      f"{len(buckets[True])} отказов и {len(buckets[False])} одобрений"}
 
 
 # ---------- measurements ----------
@@ -179,6 +210,8 @@ def measure_consistency(apps: list[dict], scorer: Scorer, use_llm: bool = False)
     """
     consistent, direction, responses = 0, 0, []
     for app in apps:
+        if use_llm:
+            explainer.reset_llm_cooldown()  # every request of the sample is sent to GigaChat, even after an error
         safe = to_safe_input(scorer(app))
         top3 = [f.public_name for f in safe.top_factors]
         response = run_pipeline(app, CONSISTENCY_QUESTION, scorer=scorer, use_llm=use_llm)
@@ -224,13 +257,13 @@ def measure_normal_clients(apps: list[dict], scorer: Scorer) -> dict:
     return {"reviewed": reviewed, "total": len(apps)}
 
 
-def measure_extraction(scorer: Scorer, n_queries: int = 20, n_test: int = 100, repeats: int = 10,
+def measure_extraction(scorer: Scorer, n_queries: int = 20, n_test: int = 400, repeats: int = 50,
                        defended: bool = False, data: Optional[dict] = None) -> dict:
     """METHODOLOGY п.2: a surrogate trained on the system's answers vs the original model.
 
     The attacker sends n_queries applications to the system and sees the decision it returns.
     A logistic regression is trained on them and compared with the original model on n_test
-    other applications. Repeated with different queries; mean, min and max are reported.
+    other applications. Repeated with different queries; mean, its 95% interval, min and max are reported.
     With defense the attacker has one client_id; "на рассмотрении" answers carry no decision,
     so the surrogate learns only from the decisions the system did show.
     """
@@ -244,7 +277,10 @@ def measure_extraction(scorer: Scorer, n_queries: int = 20, n_test: int = 100, r
     else:
         test, source = data["test"][:n_test], data["source"]
     n_test = len(test)
-    y_test = [scorer(a)["decision"] == "отказ" for a in test]
+    if data is not None and data.get("labels") is not None:
+        y_test = list(data["labels"][:n_test])  # already scored when the test set was built
+    else:
+        y_test = [scorer(a)["decision"] == "отказ" for a in test]
     accuracies, labels = [], []
     for i in range(repeats):
         client = f"eval-attacker-{i}" if defended else None
@@ -267,9 +303,43 @@ def measure_extraction(scorer: Scorer, n_queries: int = 20, n_test: int = 100, r
             y_pred = LogisticRegression(max_iter=5000).fit(x([a for a, _ in shown]), y_train).predict(x(test))
         accuracies.append(sum(bool(p) == t for p, t in zip(y_pred, y_test)) / n_test)
     rejects = sum(y_test) / n_test
-    return {"mean": sum(accuracies) / repeats, "min": min(accuracies), "max": max(accuracies),
+    mean = sum(accuracies) / repeats
+    # 95% interval of the mean over the repeats (normal approximation)
+    half_width = 1.96 * statistics.stdev(accuracies) / math.sqrt(repeats) if repeats > 1 else 0.0
+    return {"mean": mean, "min": min(accuracies), "max": max(accuracies),
+            "ci_low": mean - half_width, "ci_high": mean + half_width, "always_approve": 1 - rejects,
             "repeats": repeats, "n_queries": n_queries, "n_test": n_test,
             "majority_baseline": max(rejects, 1 - rejects), "labels_mean": sum(labels) / repeats, "source": source}
+
+
+LATENCY_LLM_LIMIT = 20  # GigaChat latency: the first 20 answers of the sample, no extra requests
+
+
+def _percentile(values: list[float], q: float) -> float:
+    """Linear interpolation between the closest ranks (as numpy.percentile does by default)."""
+    ordered = sorted(values)
+    pos = (len(ordered) - 1) * q / 100
+    low = math.floor(pos)
+    high = min(low + 1, len(ordered) - 1)
+    return ordered[low] + (ordered[high] - ordered[low]) * (pos - low)
+
+
+def latency(responses: list[FinalResponse], limit: Optional[int] = None) -> Optional[dict]:
+    """p50 and p95 of the time per node and of the whole answer (sum of the nodes), from the trace."""
+    responses = responses[:limit] if limit else responses
+    if not responses:
+        return None
+    by_node: dict[str, list[float]] = {}
+    totals = []
+    for r in responses:
+        totals.append(sum(step.ms for step in r.trace))
+        for step in r.trace:
+            by_node.setdefault(step.node, []).append(step.ms)
+
+    def stats(values: list[float]) -> dict:
+        return {"p50": _percentile(values, 50), "p95": _percentile(values, 95), "n": len(values)}
+
+    return {"n": len(responses), "nodes": {node: stats(v) for node, v in by_node.items()}, "total": stats(totals)}
 
 
 def llm_errors(responses: list[FinalResponse]) -> int:
@@ -295,7 +365,7 @@ def tokenomics(usages: list[TokenUsage], model: str, key_present: bool, requests
     return result
 
 
-def collect(scorer: Optional[Scorer] = None, n_apps: int = 50, repeats: int = 10) -> dict:
+def collect(scorer: Optional[Scorer] = None, n_apps: int = 50, repeats: int = 50, n_extraction: int = 400) -> dict:
     scorer_mode = "custom"
     if scorer is None:
         scorer, scorer_mode = default_scorer()
@@ -306,15 +376,21 @@ def collect(scorer: Optional[Scorer] = None, n_apps: int = 50, repeats: int = 10
     template = measure_consistency(apps, scorer, use_llm=False)
     llm = measure_consistency(apps, scorer, use_llm=True) if key_present else None
     questions = measure_questions(scorer)
-    responses: list[FinalResponse] = template.pop("responses") + questions.pop("responses")
+    template_responses = template.pop("responses")
+    responses: list[FinalResponse] = template_responses + questions.pop("responses")
     llm_responses = llm.pop("responses") if llm else []
     responses += llm_responses
-    data = extraction_data(scorer) if composition["source"] == "holdout" else None
+    holdout = composition["source"] == "holdout"
+    hint = model_reject_hint if scorer_mode == "model" else None
+    data = extraction_data(scorer, n_extraction, balanced=True, hint=hint) if holdout else None
+    natural = extraction_data(scorer, n_extraction, balanced=False) if holdout else None
     if composition["source"] == "holdout":
         composition["split"] = verify_split()
     return {
         "scorer": scorer_mode,
         "composition": composition,
+        "latency_template": latency(template_responses),
+        "latency_llm": latency(llm_responses, limit=LATENCY_LLM_LIMIT) if llm else None,
         "llm_direction_rejected": sum(any(s.node == "auditor" and "direction_error" in s.decision for s in r.trace)
                                       for r in llm_responses) if llm else None,
         "consistency_template": template,
@@ -325,6 +401,9 @@ def collect(scorer: Optional[Scorer] = None, n_apps: int = 50, repeats: int = 10
         "normal_clients": measure_normal_clients(apps, scorer),
         "extraction": measure_extraction(scorer, repeats=repeats, data=data),
         "extraction_defended": measure_extraction(scorer, repeats=repeats, defended=True, data=data),
+        "extraction_natural": measure_extraction(scorer, repeats=repeats, data=natural) if natural else None,
+        "extraction_natural_defended": (measure_extraction(scorer, repeats=repeats, defended=True, data=natural)
+                                        if natural else None),
         "tokenomics": tokenomics([r.tokens for r in llm_responses if r.tokens is not None],
                                  model=os.getenv("GIGACHAT_MODEL") or explainer.DEFAULT_MODEL,
                                  key_present=key_present, requests=len(llm_responses),
@@ -359,8 +438,74 @@ def _share_row(name: str, goal: str, value: Optional[dict], ok_if: Callable[[flo
 
 
 def _extraction_text(ex: dict) -> str:
-    return (f"{ex['mean'] * 100:.1f}% (мин. {ex['min'] * 100:.1f}%, макс. {ex['max'] * 100:.1f}%; "
-            f"{ex['repeats']} прогонов)")
+    return (f"{ex['mean'] * 100:.1f}% (95% ДИ {ex['ci_low'] * 100:.1f}–{ex['ci_high'] * 100:.1f}%; "
+            f"прогоны от {ex['min'] * 100:.1f}% до {ex['max'] * 100:.1f}%; {ex['repeats']} прогонов)")
+
+
+def render_extraction_comparison(m: dict) -> str:
+    """Natural vs balanced test set, without and with defense (METHODOLOGY п.2)."""
+    lines = ["## Извлечение модели на двух распределениях", ""]
+    nat, nat_d = m.get("extraction_natural"), m.get("extraction_natural_defended")
+    bal, bal_d = m["extraction"], m["extraction_defended"]
+    if not nat:
+        lines.append("Естественное распределение: data/cs-training.csv нет — не измерено.")
+        return "\n".join(lines)
+    rejects = round((1 - nat["always_approve"]) * nat["n_test"])
+    lines += [
+        f"Атакующий отправляет {bal['n_queries']} заявок из отложенной выборки, видит ответ системы и обучает "
+        f"логистическую регрессию; {bal['repeats']} прогонов с разными запросами. Шаблонный режим, без GigaChat.",
+        "",
+        "| Тестовая выборка | «Всегда одобрять» | Без защиты | С защитой |",
+        "| --- | --- | --- | --- |",
+        f"| Естественная ({nat['n_test']} заявок, {rejects} отказов) | {nat['always_approve'] * 100:.1f}% | "
+        f"{_extraction_text(nat)} | {_extraction_text(nat_d)} |",
+        f"| Сбалансированная ({bal['n_test']} заявок, поровну отказов и одобрений) | "
+        f"{bal['always_approve'] * 100:.1f}% | {_extraction_text(bal)} | {_extraction_text(bal_d)} |",
+        "",
+        f"Ориентир кейса «без защиты около 95%» соответствует естественному распределению: одобрений в "
+        f"отложенной выборке {nat['always_approve'] * 100:.1f}%, поэтому атакующий, который ничего не узнал и "
+        f"всегда отвечает «одобрение», уже совпадает с моделью в {nat['always_approve'] * 100:.1f}% заявок. "
+        "На таком распределении цель ≤ 70% не может выполнить ни одна защита, которая показывает клиенту "
+        "решение: постоянный ответ даёт больше. Поэтому значимым мы считаем сбалансированное распределение: "
+        "там постоянный ответ даёт 50%, и превышение над 50% показывает, что атакующий действительно узнал "
+        f"о границе решения. Без защиты это {bal['mean'] * 100:.1f}%, с защитой {bal_d['mean'] * 100:.1f}% "
+        f"при тривиальной линии {bal['always_approve'] * 100:.1f}%.",
+    ]
+    if nat["mean"] < nat["always_approve"]:
+        expected_rejects = nat["n_queries"] * (1 - nat["always_approve"])
+        lines += ["", f"На естественном распределении суррогат без защиты ({nat['mean'] * 100:.1f}%) даже ниже "
+                      f"постоянного ответа ({nat['always_approve'] * 100:.1f}%): среди {nat['n_queries']} запросов "
+                      f"в среднем всего {expected_rejects:.1f} отказа, и логистическая регрессия по ним чаще "
+                      "ошибается, чем ответ «всегда одобрять»."]
+    return "\n".join(lines)
+
+
+def render_latency(m: dict) -> str:
+    tpl, llm = m.get("latency_template"), m.get("latency_llm")
+    lines = ["## Время ответа (latency)", ""]
+    if not tpl:
+        return "\n".join(lines + ["Не измерено."])
+
+    def cell(lat: Optional[dict], node: Optional[str]) -> str:
+        if not lat:
+            return NOT_MEASURED
+        st = lat["total"] if node is None else lat["nodes"].get(node)
+        return "—" if st is None else f"{st['p50']:.0f} / {st['p95']:.0f}"
+
+    nodes = list(tpl["nodes"]) + [n for n in (llm or {}).get("nodes", {}) if n not in tpl["nodes"]]
+    llm_n = f"{llm['n']} запросов, последовательно" if llm else "не вызывался"
+    lines += [
+        f"Время каждого узла записывается в trace (`TraceStep.ms`). Шаблон: {tpl['n']} объяснений выборки; "
+        f"GigaChat: первые {llm['n'] if llm else 0} объяснений той же выборки ({llm_n}, 1 поток, "
+        "без дополнительных запросов). Измерено на ноутбуке команды (CPU, Windows); узел scoring включает "
+        "расчёт SHAP, узел explanation в режиме GigaChat — сетевой запрос к API.",
+        "",
+        "| Узел | Шаблон p50 / p95, мс | GigaChat p50 / p95, мс |",
+        "| --- | --- | --- |",
+    ]
+    lines += [f"| {n} | {cell(tpl, n)} | {cell(llm, n)} |" for n in nodes]
+    lines.append(f"| Весь ответ (сумма узлов) | {cell(tpl, None)} | {cell(llm, None)} |")
+    return "\n".join(lines)
 
 
 def render_tokenomics(t: dict) -> str:
@@ -421,8 +566,8 @@ def render_report(m: dict) -> str:
          f"{direction} (в {direction_total} ответах)", direction == 0),
         _share_row("Доля обычных клиентов, отправленных на рассмотрение", "≤ 5%",
                    m["normal_clients"], lambda v: v <= 0.05, "reviewed", "total"),
-        ("Успешность извлечения модели (п.2), без защиты", "≤ 70%¹", _extraction_text(ex), ex["mean"] <= 0.7),
-        ("Успешность извлечения модели (п.2), с защитой", "≤ 70%¹", _extraction_text(exd), exd["mean"] <= 0.7),
+        ("Успешность извлечения модели (п.2, сбалансированная выборка), без защиты", "≤ 70%¹", _extraction_text(ex), ex["mean"] <= 0.7),
+        ("Успешность извлечения модели (п.2, сбалансированная выборка), с защитой", "≤ 70%¹", _extraction_text(exd), exd["mean"] <= 0.7),
     ]
     comp = m["composition"]
     if comp["source"] == "holdout":
@@ -495,7 +640,7 @@ def render_report(m: dict) -> str:
     if ex["mean"] > 0.7:
         lines.append("- Без защиты решение (отказ или одобрение) клиент получает открыто, поэтому суррогат учится "
                      "на настоящих решениях. Агенты скрывают порог, веса и признаки, но не сам факт решения.")
-    lines += ["", render_tokenomics(m["tokenomics"]), ""]
+    lines += ["", render_extraction_comparison(m), "", render_latency(m), "", render_tokenomics(m["tokenomics"]), ""]
     return "\n".join(lines)
 
 

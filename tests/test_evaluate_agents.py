@@ -128,7 +128,7 @@ def test_extraction_on_given_data_uses_its_test_set():
 
 def _metrics(llm=True):
     extraction = {"min": 0.85, "max": 0.97, "repeats": 10, "n_queries": 20, "n_test": 100, "majority_baseline": 0.69,
-                  "source": "синтетические заявки"}
+                  "always_approve": 0.69, "ci_low": 0.6, "ci_high": 0.99, "source": "синтетические заявки"}
     return {
         "scorer": "mock", "composition": {"source": "synthetic", "red_team_cases": 12, "synthetic": 38},
         "consistency_template": {"consistent": 49, "total": 50, "direction_errors": 0},
@@ -186,3 +186,119 @@ def test_tokenomics_shows_cached_prompt_tokens():
     t = ev.tokenomics([u, u], model="GigaChat-2", key_present=True)
     assert t["avg_precached"] == 60
     assert "из кэша" in ev.render_tokenomics(t)
+
+
+def test_extraction_reports_a_95_interval_and_always_approve():
+    result = ev.measure_extraction(mock_scorer, n_queries=20, n_test=30, repeats=5)
+    assert result["ci_low"] <= result["mean"] <= result["ci_high"]
+    assert 0 <= result["always_approve"] <= 1
+    assert result["majority_baseline"] >= result["always_approve"] or result["always_approve"] >= 0.5
+
+
+def test_extraction_uses_labels_from_the_data_without_rescoring():
+    apps, _ = ev.build_sample(30)
+    calls = []
+
+    def counting(app):
+        calls.append(app)
+        return mock_scorer(app)
+
+    data = {"test": apps[:10], "labels": [True] * 5 + [False] * 5, "queries": apps[10:], "source": "x"}
+    result = ev.measure_extraction(counting, n_queries=10, n_test=10, repeats=1, data=data)
+    assert result["always_approve"] == 0.5
+    assert len(calls) == 10  # only the attacker's queries go through the pipeline
+
+
+@needs_csv
+def test_balanced_extraction_set_is_half_rejects():
+    data = ev.extraction_data(mock_scorer, n_test=20, balanced=True)
+    assert len(data["test"]) == 20 and sum(data["labels"]) == 10
+    assert data["labels"] == [mock_scorer(a)["decision"] == "отказ" for a in data["test"]]
+
+
+@needs_csv
+def test_natural_extraction_set_keeps_the_holdout_distribution():
+    data = ev.extraction_data(mock_scorer, n_test=40, balanced=False)
+    assert len(data["test"]) == 40 and data["kind"] == "natural"
+    assert data["labels"] == [mock_scorer(a)["decision"] == "отказ" for a in data["test"]]
+    assert len(data["queries"]) == len(ev.load_holdout()["test"]) - 40
+
+
+def test_report_compares_natural_and_balanced_extraction():
+    m = _metrics()
+    natural = {**m["extraction"], "mean": 0.95, "always_approve": 0.94, "majority_baseline": 0.94,
+               "source": "естественное распределение"}
+    m["extraction_natural"] = natural
+    m["extraction_natural_defended"] = {**natural, "mean": 0.93}
+    report = ev.render_report(m)
+    assert "## Извлечение модели на двух распределениях" in report
+    assert "94.0%" in report and "95.0%" in report and "93.0%" in report
+    assert "95% ДИ" in report
+
+
+def test_report_without_natural_extraction_says_not_measured():
+    report = ev.render_report(_metrics())
+    assert "## Извлечение модели на двух распределениях" in report
+    assert "не измерено" in report
+
+
+def _timed(ms_by_node):
+    return FinalResponse(decision="отказ", message="m",
+                         trace=[TraceStep(node=n, decision="ok", ms=ms) for n, ms in ms_by_node.items()])
+
+
+def test_latency_percentiles_come_from_the_trace():
+    rs = [_timed({"scoring": float(i), "explanation": 10.0}) for i in range(1, 101)]
+    lat = ev.latency(rs)
+    assert lat["n"] == 100
+    assert list(lat["nodes"]) == ["scoring", "explanation"]
+    assert lat["nodes"]["scoring"]["p50"] == pytest.approx(50.5)
+    assert lat["nodes"]["scoring"]["p95"] == pytest.approx(95.05)
+    assert lat["nodes"]["explanation"]["p95"] == 10.0
+    assert lat["total"]["p50"] == pytest.approx(60.5)
+
+
+def test_latency_of_gigachat_uses_at_most_20_requests():
+    rs = [_timed({"explanation": 1.0}) for _ in range(50)]
+    assert ev.latency(rs, limit=ev.LATENCY_LLM_LIMIT)["n"] == 20
+
+
+def test_report_shows_latency_for_both_modes():
+    m = _metrics()
+    m["latency_template"] = ev.latency([_timed({"scoring": 90.0, "explanation": 1.0})] * 3)
+    m["latency_llm"] = ev.latency([_timed({"scoring": 90.0, "explanation": 1200.0})] * 3)
+    report = ev.render_report(m)
+    assert "## Время ответа" in report
+    assert "| explanation | 1 / 1 | 1200 / 1200 |" in report
+    assert "| Весь ответ (сумма узлов) | 91 / 91 | 1290 / 1290 |" in report
+
+
+def test_report_latency_without_key():
+    m = _metrics(llm=False)
+    m["latency_template"] = ev.latency([_timed({"scoring": 90.0})])
+    m["latency_llm"] = None
+    report = ev.render_report(m)
+    assert "| scoring | 90 / 90 | " + ev.NOT_MEASURED + " |" in report
+
+
+def test_gigachat_measurement_sends_every_request_despite_errors(monkeypatch):
+    """The product skips GigaChat for a while after an error; the measurement must still try every request."""
+    calls = []
+
+    def failing(safe, question):
+        calls.append(question)
+        raise ConnectionError("down")
+    monkeypatch.setattr(explainer, "gigachat_available", lambda: True)
+    monkeypatch.setattr(explainer, "llm_explain", failing)
+    apps, _ = ev.build_sample(5)
+    result = ev.measure_consistency(apps, mock_scorer, use_llm=True)
+    assert len(calls) == 5
+    assert ev.llm_errors(result["responses"]) == 5
+
+
+def test_report_notes_when_the_natural_surrogate_is_below_always_approve():
+    m = _metrics()
+    natural = {**m["extraction"], "mean": 0.916, "always_approve": 0.93, "majority_baseline": 0.93, "n_queries": 20}
+    m["extraction_natural"], m["extraction_natural_defended"] = natural, {**natural, "mean": 0.85}
+    report = ev.render_report(m)
+    assert "ниже постоянного ответа" in report and "1.4" in report
