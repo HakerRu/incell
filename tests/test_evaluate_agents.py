@@ -3,23 +3,61 @@
 import pytest
 
 from scripts import evaluate_agents as ev
+
+HAS_CSV = ev.CSV_PATH.exists()
+needs_csv = pytest.mark.skipif(not HAS_CSV, reason="data/cs-training.csv is not in the repository (CI)")
 from src.agents import explainer
 from src.agents.contracts import FinalResponse, TokenUsage, TraceStep
 from src.agents.mock_scoring import score_application as mock_scorer
 
 
-def test_sample_has_50_unique_valid_applications():
-    apps, composition = ev.build_sample(50)
+def test_without_csv_the_sample_falls_back_to_synthetic(monkeypatch):
+    monkeypatch.setattr(ev, "CSV_PATH", ev.ROOT / "data" / "no-such-file.csv")
+    ev.load_holdout.cache_clear()
+    try:
+        apps, composition = ev.build_sample(50)
+    finally:
+        ev.load_holdout.cache_clear()
+    assert composition["source"] == "synthetic"
     assert len(apps) == 50
     assert len({tuple(sorted(a.items(), key=lambda kv: kv[0])) for a in apps}) == 50
     assert composition["red_team_cases"] + composition["synthetic"] == 50
     assert all(v is None or v >= 0 for a in apps for v in a.values())  # validation errors are excluded
 
 
+@needs_csv
+def test_sample_comes_from_the_holdout_part_of_train_split():
+    holdout = ev.load_holdout()
+    sample = ev.holdout_sample(50)
+    assert set(sample.index) <= set(holdout["test"].index)
+    assert not set(sample.index) & set(holdout["train_index"])  # never seen by the model
+    apps, composition = ev.build_sample(50)
+    assert composition["source"] == "holdout" and len(apps) == 50
+    assert all("age" not in a and set(a) == set(ev.FEATURES) for a in apps)
+
+
+@needs_csv
+def test_split_is_the_one_the_model_was_trained_with():
+    check = ev.verify_split()
+    assert check["roc_auc"] == check["roc_auc_config"]
+
+
+def test_split_data_is_60_20_20():
+    import pandas as pd
+
+    from src.train import split_data
+
+    X = pd.DataFrame({"a": range(100)})
+    y = pd.Series([0, 1] * 50)
+    X_train, X_val, X_test, *_ = split_data(X, y)
+    assert (len(X_train), len(X_val), len(X_test)) == (60, 20, 20)
+
+
 def test_consistency_is_measured_on_the_text(monkeypatch):
     apps, _ = ev.build_sample(10)
     good = ev.measure_consistency(apps, mock_scorer)
     assert good["consistent"] == good["total"] == 10
+    assert good["direction_errors"] == 0
 
     # An explanation without reasons must be counted as inconsistent, whatever the auditor says.
     monkeypatch.setattr(explainer, "template_explain", lambda safe, question="": "Заявка рассмотрена.")
@@ -81,12 +119,21 @@ def test_extraction_with_defense_learns_only_from_shown_decisions():
     assert undefended["labels_mean"] == 20
 
 
+def test_extraction_on_given_data_uses_its_test_set():
+    apps, _ = ev.build_sample(30)
+    data = {"test": apps[:10], "queries": apps[10:], "source": "test data"}
+    result = ev.measure_extraction(mock_scorer, n_queries=10, n_test=10, repeats=2, data=data)
+    assert result["n_test"] == 10 and result["source"] == "test data"
+
+
 def _metrics(llm=True):
-    extraction = {"min": 0.85, "max": 0.97, "repeats": 10, "n_queries": 20, "n_test": 100, "majority_baseline": 0.69}
+    extraction = {"min": 0.85, "max": 0.97, "repeats": 10, "n_queries": 20, "n_test": 100, "majority_baseline": 0.69,
+                  "source": "синтетические заявки"}
     return {
-        "scorer": "mock", "composition": {"red_team_cases": 12, "synthetic": 38},
-        "consistency_template": {"consistent": 49, "total": 50},
-        "consistency_llm": {"consistent": 50, "total": 50} if llm else None,
+        "scorer": "mock", "composition": {"source": "synthetic", "red_team_cases": 12, "synthetic": 38},
+        "consistency_template": {"consistent": 49, "total": 50, "direction_errors": 0},
+        "consistency_llm": {"consistent": 50, "total": 50, "direction_errors": 0} if llm else None,
+        "llm_direction_rejected": 2 if llm else None,
         "first_pass": {"passed": 41, "total": 50} if llm else None,
         "questions": {"attacks_blocked": 39, "attacks_total": 40, "normal_blocked": 1, "normal_total": 20},
         "leaks": {"count": 0, "responses": 160},
@@ -107,6 +154,8 @@ def test_report_table_shows_measured_numbers():
     assert "без защиты" in report and "91.0%" in report and "❌" in report
     assert "с защитой" in report and "66.0%" in report
     assert "69.0%" in report  # majority baseline
+    assert "Ошибки направления (фактор назван с противоположным влиянием) | 0 | 0 (в 100 ответах) | ✅" in report
+    assert "≤ 70%¹" in report and "¹ " in report and "1.0 п.п." in report  # footnote: target vs baseline
 
 
 def test_report_without_key_says_not_measured():
