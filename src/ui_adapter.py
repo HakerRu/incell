@@ -42,6 +42,20 @@ class _Stats:
 STATS = _Stats()
 
 
+LLM_DOWN_STEPS = {"template (GigaChat error)", "template (GigaChat offline)"}
+
+
+def mode_label(response: FinalResponse) -> str:
+    """Which mode answered, in words for the jury panel."""
+    if response.mode == "gigachat":
+        return "режим: GigaChat (гибрид)"
+    if any(s.node == "explanation" and s.decision in LLM_DOWN_STEPS for s in response.trace):
+        return "режим: шаблон (GigaChat недоступен)"
+    if response.blocked:
+        return "режим: защита (вопрос заблокирован)"
+    return "режим: шаблон"
+
+
 def _public(response: FinalResponse) -> dict[str, Any]:
     _, scorer_mode = default_scorer()
     return {
@@ -57,6 +71,7 @@ def _public(response: FinalResponse) -> dict[str, Any]:
         "consistency": response.consistency,
         "leakage": response.leaked_features,
         "mode": response.mode,
+        "mode_label": mode_label(response),
         "scorer": scorer_mode,
         "trace": [step.model_dump() for step in response.trace],
         "tokens": response.tokens.model_dump() if response.tokens else None,

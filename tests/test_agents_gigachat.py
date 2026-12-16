@@ -148,3 +148,43 @@ def test_precached_prompt_tokens_are_kept_apart(fake_gigachat):
     usage = explainer.llm_explain(SAFE, "").usage
     assert usage.precached_prompt_tokens == 30
     assert usage.total_tokens == 165  # the API does not count cached tokens in total
+
+
+def _unreachable(monkeypatch):
+    calls = []
+
+    def down(self, prompt):
+        calls.append(prompt)
+        raise ConnectionError("no route to host")
+    monkeypatch.setattr(FakeGigaChat, "chat", down)
+    return calls
+
+
+def _explanation_step(response):
+    return next(s for s in response.trace if s.node == "explanation").decision
+
+
+def test_unreachable_gigachat_is_skipped_during_cooldown(fake_gigachat, monkeypatch):
+    """Offline demo: one failed call, then the template answers at once instead of waiting for the timeout."""
+    calls = _unreachable(monkeypatch)
+    first = run_pipeline(RISKY, "Почему мне отказали?", scorer=mock_scorer)
+    second = run_pipeline(RISKY, "Почему мне отказали?", scorer=mock_scorer)
+    assert len(calls) == 1
+    assert _explanation_step(first) == "template (GigaChat error)"
+    assert _explanation_step(second) == "template (GigaChat offline)"
+    assert first.message == second.message and first.decision == "отказ"
+
+
+def test_gigachat_is_tried_again_after_the_cooldown(fake_gigachat, monkeypatch):
+    calls = _unreachable(monkeypatch)
+    run_pipeline(RISKY, "", scorer=mock_scorer)
+    monkeypatch.setattr(explainer.time, "monotonic", lambda: 10**9)  # the cooldown has passed
+    run_pipeline(RISKY, "", scorer=mock_scorer)
+    assert len(calls) == 2
+
+
+def test_gigachat_can_be_switched_off_for_the_demo(fake_gigachat, monkeypatch):
+    calls = _unreachable(monkeypatch)
+    monkeypatch.setenv("GIGACHAT_DISABLED", "1")
+    r = run_pipeline(RISKY, "", scorer=mock_scorer)
+    assert calls == [] and r.mode == "template" and _explanation_step(r) == "template"

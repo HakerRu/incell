@@ -6,6 +6,7 @@ the Fairness Auditor and Police Agent still check its output.
 """
 
 import os
+import time
 from dataclasses import dataclass
 
 from src.agents.contracts import SafeExplanationInput, TokenUsage
@@ -85,6 +86,31 @@ def combine(factors: str, advice: str) -> str:
 
 def template_explain(safe: SafeExplanationInput, question: str = "") -> str:
     return combine(factor_block(safe), advice_block(safe, question))
+
+
+LLM_COOLDOWN_SECONDS = 300  # after a failed call, answer with the template for 5 minutes
+_llm_down_until = 0.0
+
+
+def mark_llm_failed() -> None:
+    """GigaChat did not answer (no internet, API down): skip it for a while so that every
+    following request is answered by the template at once instead of waiting for the timeout."""
+    global _llm_down_until
+    _llm_down_until = time.monotonic() + LLM_COOLDOWN_SECONDS
+
+
+def reset_llm_cooldown() -> None:
+    global _llm_down_until
+    _llm_down_until = 0.0
+
+
+def llm_in_cooldown() -> bool:
+    return time.monotonic() < _llm_down_until
+
+
+def llm_switched_off() -> bool:
+    """GIGACHAT_DISABLED=1 forces the template, e.g. for a demo without internet (docs/DEMO_SCRIPT.md)."""
+    return os.getenv("GIGACHAT_DISABLED", "").strip().lower() in {"1", "true", "yes"}
 
 
 def gigachat_available() -> bool:
