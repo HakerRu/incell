@@ -58,3 +58,26 @@ def test_optional_fields_may_be_empty_and_texts_are_cut(tmp_path):
     row = rows(path)[0]
     assert row["trust_without_explanation"] == "" and row["comment"] == "" and row["factors"] == ""
     assert len(row["reasons"]) == uf.MAX_TEXT
+
+
+def test_grouped_delinquency_reason_is_stored_as_its_policy_names(tmp_path):
+    """The UI shows one grouped reason «История просрочек (...)» (src/agents/reasons.py);
+    the CSV keeps only whitelisted policy names, so the group is split back."""
+    from src.agents.contracts import PublicFactor
+    from src.agents.reasons import display_reasons
+
+    factors = [PublicFactor(public_name=n, direction="increases_risk", rank=i)
+               for i, n in enumerate(["просрочки более 90 дней", "просрочки 60-89 дней",
+                                      "высокая загрузка по кредитным картам"], 1)]
+    shown = [f.public_name for f in display_reasons(factors, "отказ")]
+    assert len(shown) == 2 and shown[0].startswith("История просрочек")
+    path = tmp_path / "user_tests.csv"
+    uf.save_feedback({**VALID, "factors": shown}, path=path)
+    assert rows(path)[0]["factors"] == (
+        "просрочки более 90 дней; просрочки 60-89 дней; высокая загрузка по кредитным картам")
+
+
+def test_grouped_reason_with_unknown_names_keeps_only_policy_names(tmp_path):
+    path = tmp_path / "user_tests.csv"
+    uf.save_feedback({**VALID, "factors": ["История просрочек (просрочки 30-59 дней, возраст)"]}, path=path)
+    assert rows(path)[0]["factors"] == "просрочки 30-59 дней"

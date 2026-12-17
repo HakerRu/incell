@@ -41,6 +41,21 @@ def _text(value: Any) -> str:
     return str(value or "").strip()[:MAX_TEXT]
 
 
+GROUP_PREFIX = "История просрочек ("  # grouped reason shown by src/agents/reasons.display_reasons
+GROUP_FAVORABLE = "положительно повлияли:"
+
+
+def _policy_names(name: Any) -> list[str]:
+    """Whitelisted policy names behind one shown reason; a grouped reason is split back."""
+    name = _text(name)
+    if name in ALL_PUBLIC_NAMES:
+        return [name]
+    if not (name.startswith(GROUP_PREFIX) and name.endswith(")")):
+        return []
+    inner = name[len(GROUP_PREFIX):-1].replace(";", ",").replace(GROUP_FAVORABLE, "")
+    return [part.strip() for part in inner.split(",") if part.strip() in ALL_PUBLIC_NAMES]
+
+
 def save_feedback(payload: dict, path: Optional[Path] = None) -> dict:
     """Validate one answer and append it to the CSV. Raises ValueError on invalid input."""
     decision = _text(payload.get("decision"))
@@ -50,8 +65,8 @@ def save_feedback(payload: dict, path: Optional[Path] = None) -> dict:
     if not isinstance(factors, list):
         raise ValueError("factors must be a list")
     shown: list[str] = []
-    for name in factors:  # only names from the policy whitelist, at most the top 3
-        if name in ALL_PUBLIC_NAMES and name not in shown:
+    for name in (n for item in factors for n in _policy_names(item)):  # policy whitelist only, top 3
+        if name not in shown:
             shown.append(name)
     trust_without = _score(payload.get("trust_without_explanation"), required=False)
     row = {
