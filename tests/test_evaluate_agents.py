@@ -434,3 +434,12 @@ def test_collect_runs_the_naive_bot_only_with_a_key(monkeypatch):
     m = ev.collect(scorer=mock_scorer, n_apps=3, repeats=1)
     assert called == [] and m["naive_bot"] is None
     assert m["naive_ours"] == {"leaks": 0, "exact": 0, "total": 40}
+
+
+def test_natural_note_uses_the_rejects_the_attacker_really_saw():
+    m = _metrics()
+    natural = {**m["extraction"], "mean": 0.916, "always_approve": 0.93, "majority_baseline": 0.93,
+               "n_queries": 20, "rejects_seen_mean": 1.8}
+    m["extraction_natural"], m["extraction_natural_defended"] = natural, {**natural, "mean": 0.85}
+    report = ev.render_report(m)
+    assert "в среднем всего 1.8 отказа" in report

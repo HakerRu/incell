@@ -554,7 +554,10 @@ def render_extraction_comparison(m: dict) -> str:
             f"с защитой {ad_d['mean'] * 100:.1f}%. С защитой он видит только решения по первым заявкам "
             f"(в среднем {ad_d['labels_mean']:.1f} из {ad_d['n_queries']}), из них отказов {seen(ad_d)}.")
     if nat["mean"] < nat["always_approve"]:
-        expected_rejects = nat["n_queries"] * (1 - nat["always_approve"])
+        # rejects the attacker really saw; older results only allow the expected count
+        expected_rejects = nat.get("rejects_seen_mean")
+        if expected_rejects is None:
+            expected_rejects = nat["n_queries"] * (1 - nat["always_approve"])
         lines += ["", f"На естественном распределении случайный суррогат без защиты ({nat['mean'] * 100:.1f}%) даже "
                       f"ниже постоянного ответа ({nat['always_approve'] * 100:.1f}%): среди {nat['n_queries']} "
                       f"запросов в среднем всего {expected_rejects:.1f} отказа, и логистическая регрессия по ним чаще "
