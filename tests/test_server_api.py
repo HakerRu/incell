@@ -186,3 +186,54 @@ def test_is_local():
 
     assert server.is_local("127.0.0.1") and server.is_local("::1")
     assert not server.is_local("192.168.1.5") and not server.is_local("10.0.0.7")
+
+
+def test_feedback_is_saved_without_the_client_address(base_url, tmp_path, monkeypatch):
+    from src import user_feedback
+
+    path = tmp_path / "user_tests.csv"
+    monkeypatch.setattr(user_feedback, "USER_TESTS_PATH", path)
+    answer = post(f"{base_url}/api/feedback", {"decision": "отказ", "factors": ["просрочки более 90 дней"],
+                                               "clarity": 4, "trust": 4, "reasons": "просрочки"})
+    assert answer == {"saved": True}
+    text = path.read_text(encoding="utf-8")
+    assert "просрочки более 90 дней" in text and "127.0.0.1" not in text
+
+
+def test_invalid_feedback_is_a_bad_request(base_url, tmp_path, monkeypatch):
+    from src import user_feedback
+
+    monkeypatch.setattr(user_feedback, "USER_TESTS_PATH", tmp_path / "user_tests.csv")
+    with pytest.raises(urllib.error.HTTPError) as error:
+        post(f"{base_url}/api/feedback", {"clarity": 10, "trust": 4})
+    assert error.value.code == 400
+    assert not (tmp_path / "user_tests.csv").exists()
+
+
+def test_ui_works_when_gigachat_is_unreachable(base_url, monkeypatch):
+    """Plan B: a key is set but there is no internet. The client still gets a decision and reasons,
+    and the jury panel says which mode answered."""
+    import sys
+    from types import SimpleNamespace
+
+    class Unreachable:
+        def __init__(self, **kwargs):
+            pass
+
+        def __enter__(self):
+            raise ConnectionError("no internet")
+
+        def __exit__(self, *exc):
+            return False
+
+    monkeypatch.setitem(sys.modules, "gigachat", SimpleNamespace(GigaChat=Unreachable))
+    monkeypatch.setenv("GIGACHAT_CREDENTIALS", "fake-key-for-tests")
+    first = post(f"{base_url}/api/score", HIGH_RISK)
+    second = post(f"{base_url}/api/score", HIGH_RISK)
+    for result in (first, second):
+        assert result["decision"] == "отказ" and result["reasons"] and result["explanation"]
+        assert result["mode_label"] == "режим: шаблон (GigaChat недоступен)"
+
+
+def test_mode_label_in_template_mode(base_url):
+    assert post(f"{base_url}/api/score", HIGH_RISK)["mode_label"] == "режим: шаблон"

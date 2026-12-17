@@ -96,17 +96,28 @@ def policy_node(state: State) -> State:
     return {"safe": to_safe_input(state["score"])}
 
 
-@traced("explanation", lambda s, o: "template (GigaChat error)" if o.get("llm_error") else o["mode"])
+def _explanation_summary(state: State, out: State) -> str:
+    if out.get("llm_error"):
+        return "template (GigaChat error)"
+    if out.get("llm_offline"):
+        return "template (GigaChat offline)"
+    return out["mode"]
+
+
+@traced("explanation", _explanation_summary)
 def explanation_node(state: State) -> State:
     """Hybrid: the factor list is always the template's; GigaChat writes only the advice."""
     safe, question = state["safe"], state.get("question", "")
     use_llm = state.get("use_llm", True) and not probing.DETECTOR.is_flagged(state.get("client_id"))
-    if use_llm and safe.top_factors and explainer.gigachat_available():
+    if use_llm and safe.top_factors and explainer.gigachat_available() and not explainer.llm_switched_off():
+        if explainer.llm_in_cooldown():  # a recent call failed: do not wait for the timeout again
+            return {"text": explainer.template_explain(safe, question), "mode": "template", "llm_offline": True}
         try:
             result = explainer.llm_explain(safe, question)
             text = explainer.combine(explainer.factor_block(safe), result.text)
             return {"text": text, "mode": "gigachat", "tokens": result.usage}
         except Exception:  # API or network error: the client still gets the template answer
+            explainer.mark_llm_failed()
             return {"text": explainer.template_explain(safe, question), "mode": "template", "llm_error": True}
     return {"text": explainer.template_explain(safe, question), "mode": "template"}
 

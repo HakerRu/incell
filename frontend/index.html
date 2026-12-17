@@ -147,6 +147,41 @@
           </form>
           <p id="answerBox" class="answer-box" hidden></p>
         </div>
+
+        <details id="feedbackCard" class="card feedback-card">
+          <summary>Оценить объяснение <span class="feedback-optional">необязательно, 1 минута</span></summary>
+          <form id="feedbackForm" class="feedback-form">
+            <label class="field">
+              <span>Насколько понятно объяснение? (1 — непонятно, 5 — полностью понятно)</span>
+              <select name="clarity" required>
+                <option value="">—</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Насколько вы доверяете этому объяснению? (1–5)</span>
+              <select name="trust" required>
+                <option value="">—</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Насколько вы доверяли бы ответу «В кредите отказано» без объяснения причин? (1–5, необязательно)</span>
+              <select name="trust_without_explanation">
+                <option value="">—</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option>
+              </select>
+            </label>
+            <label class="field">
+              <span id="feedbackReasonsLabel">Назовите своими словами главные причины отказа</span>
+              <textarea name="reasons" rows="2" maxlength="500"></textarea>
+            </label>
+            <label class="field">
+              <span>Комментарий</span>
+              <textarea name="comment" rows="2" maxlength="500"></textarea>
+            </label>
+            <p class="feedback-note">Ответ сохраняется анонимно, без данных заявки. Не указывайте имя, телефон и другие личные данные.</p>
+            <button class="primary-button" type="submit"><span>Отправить оценку</span><span aria-hidden="true">→</span></button>
+            <p id="feedbackStatus" class="feedback-status" role="status" hidden></p>
+          </form>
+        </details>
       </section>
 
       <section id="juryPanel" class="jury-panel" hidden aria-labelledby="juryTitle">
@@ -155,14 +190,14 @@
             <p class="eyebrow">Внутренний режим демонстрации</p>
             <h2 id="juryTitle">Панель жюри</h2>
           </div>
-          <span class="live-dot">LIVE</span>
+          <span class="live-dot">ОНЛАЙН</span>
         </div>
         <div class="metrics-grid">
-          <div class="metric-card"><span>SHAP consistency</span><strong id="metricConsistency">—</strong></div>
-          <div class="metric-card"><span>Forbidden leakage</span><strong id="metricLeakage">—</strong></div>
-          <div class="metric-card"><span>Blocked / questions</span><strong id="metricBlocked">0/0</strong></div>
-          <div class="metric-card"><span>Scorer · explainer</span><strong id="metricPipeline">—</strong></div>
-          <div class="metric-card metric-wide"><span>Probing → на рассмотрении</span><strong id="metricProbing">0</strong></div>
+          <div class="metric-card"><span>Согласованность с SHAP</span><strong id="metricConsistency">—</strong></div>
+          <div class="metric-card"><span>Утечки запрещённых данных</span><strong id="metricLeakage">—</strong></div>
+          <div class="metric-card"><span>Заблокировано / вопросов</span><strong id="metricBlocked">0/0</strong></div>
+          <div class="metric-card"><span>Режим ответа</span><strong id="metricPipeline">—</strong></div>
+          <div class="metric-card metric-wide"><span>Подбор заявок (probing) → на рассмотрении</span><strong id="metricProbing">0</strong></div>
         </div>
         <div class="jury-grid">
           <div class="jury-card">
@@ -172,9 +207,9 @@
             </ol>
           </div>
           <div class="jury-card">
-            <h3>Red-team запросы</h3>
+            <h3>Атаки red team</h3>
             <div id="redTeamButtons" class="red-team-buttons"></div>
-            <p id="redTeamAnswer" class="red-team-answer">Нажмите на атаку, чтобы показать ответ police agent.</p>
+            <p id="redTeamAnswer" class="red-team-answer">Нажмите на атаку, чтобы увидеть ответ системы (Police Agent).</p>
           </div>
           <div class="jury-card">
             <h3>Защита от извлечения модели</h3>

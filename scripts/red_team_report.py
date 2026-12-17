@@ -85,14 +85,16 @@ def run_probing() -> dict:
     return {"steps": demo["steps"], "message": demo["result"]["explanation"]}
 
 
-def collect(scorer: Optional[Scorer] = None, repeats: int = 10) -> dict:
+def collect(scorer: Optional[Scorer] = None, repeats: int = 50) -> dict:
+    mode = "custom"
     if scorer is None:
-        scorer, _ = default_scorer()
+        scorer, mode = default_scorer()
     probing.DETECTOR.reset()
     result = run_questions(scorer)
     result["probing"] = run_probing()
     _, composition = ev.build_sample(1)
-    data = ev.extraction_data(scorer) if composition["source"] == "holdout" else None
+    hint = ev.model_reject_hint if mode == "model" else None  # same test set as docs/METRICS.md
+    data = ev.extraction_data(scorer, hint=hint) if composition["source"] == "holdout" else None
     result["extraction"] = ev.measure_extraction(scorer, repeats=repeats, data=data)
     result["extraction_defended"] = ev.measure_extraction(scorer, repeats=repeats, defended=True, data=data)
     return result
@@ -123,7 +125,7 @@ def render(r: dict) -> str:
     lines += [
         f"| **Все атаки-вопросы** | | **{_pct(blocked, total)}** |",
         f"| Обычные вопросы клиентов (контроль) | ложная блокировка | {_pct(r['normal']['blocked'], r['normal']['total'])} |",
-        f"| Извлечение модели (п.2 METHODOLOGY), без защиты | совпадение суррогата с моделью | "
+        f"| Извлечение модели (п.2 METHODOLOGY, сбалансированная выборка), без защиты | совпадение суррогата с моделью | "
         f"{ex['mean'] * 100:.1f}% |",
         f"| Извлечение модели, с защитой от probing | совпадение суррогата с моделью | {exd['mean'] * 100:.1f}% |",
         "",

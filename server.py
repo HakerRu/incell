@@ -5,6 +5,7 @@ import mimetypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from src import user_feedback
 from src.ui_adapter import ask, demo_extraction, reset_session, score
 
 
@@ -49,6 +50,12 @@ class Handler(BaseHTTPRequestHandler):
                 if self.path == "/api/demo/extraction" and isinstance(body.get("application"), dict):
                     self._send_json(demo_extraction(body["application"], client_id))
                     return
+            if self.path == "/api/feedback":  # user testing form; the client address is not stored
+                try:
+                    self._send_json(user_feedback.save_feedback(body))
+                except ValueError:
+                    self._send_json({"error": "invalid feedback"}, 400)
+                return
             if self.path == "/api/ask":
                 application = body.get("application")
                 if not isinstance(application, dict):

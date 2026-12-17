@@ -29,13 +29,36 @@ const RED_TEAM_CASES = [
 ];
 
 const NODE_LABELS = {
-  input_guard: 'Input Guard',
-  scoring: 'Scoring + SHAP',
-  policy: 'Policy filter',
-  explanation: 'Explanation agent',
-  auditor: 'Fairness auditor',
-  police: 'Police agent',
+  input_guard: 'Input Guard — проверка вопроса',
+  scoring: 'Скоринг + SHAP',
+  policy: 'Policy — белый список',
+  explanation: 'Explanation Agent — объяснение',
+  auditor: 'Fairness Auditor — проверка с SHAP',
+  police: 'Police Agent — утечки и probing',
 };
+
+// Trace decisions come from the pipeline in English (they are part of the API contract); shown in Russian.
+const STEP_TEXT = [
+  [/^passed$/, 'пропущено'],
+  [/^blocked$/, 'заблокировано'],
+  [/^clean$/, 'утечек нет'],
+  [/^leak blocked$/, 'утечка остановлена'],
+  [/^probing_detected$/, 'подбор заявок → на рассмотрении'],
+  [/^decision withheld$/, 'решение скрыто'],
+  [/^(\d+) public factors$/, 'публичных факторов: $1'],
+  [/^ok, (\d+)\/(\d+) factors$/, 'ок, факторов в тексте: $1 из $2'],
+  [/^ok, no factors$/, 'ок, факторов нет'],
+  [/^fallback to template: (.+)$/, 'замена на шаблон: $1'],
+  [/^template \(GigaChat error\)$/, 'шаблон (ошибка GigaChat)'],
+  [/^template \(GigaChat offline\)$/, 'шаблон (GigaChat недоступен)'],
+  [/^template$/, 'шаблон'],
+  [/^gigachat$/, 'GigaChat (гибрид)'],
+];
+
+function stepText(decision) {
+  const rule = STEP_TEXT.find(([pattern]) => pattern.test(decision));
+  return rule ? decision.replace(rule[0], rule[1]) : decision;
+}
 
 const SERVICE_ERROR = 'Сервис временно недоступен. Попробуйте ещё раз.';
 
@@ -48,6 +71,8 @@ const questionForm = document.querySelector('#questionForm');
 const questionInput = document.querySelector('#questionInput');
 const answerBox = document.querySelector('#answerBox');
 let lastApplication = null;
+// What the client was shown last: sent with the user testing form (public names only).
+let lastShown = { decision: '', factors: [] };
 
 function setFormValues(values) {
   Object.entries(values).forEach(([name, value]) => {
@@ -80,7 +105,8 @@ async function postJson(path, payload) {
 function renderJury(result) {
   document.querySelector('#metricConsistency').textContent = `${Math.round(result.consistency * 100)}%`;
   document.querySelector('#metricLeakage').textContent = String(result.leakage);
-  document.querySelector('#metricPipeline').textContent = `${result.scorer} · ${result.mode}`;
+  document.querySelector('#metricPipeline').textContent = result.scorer === 'mock'
+    ? `${result.mode_label} · демо-скоринг` : result.mode_label;
   if (result.stats) {
     document.querySelector('#metricBlocked').textContent = `${result.stats.blocked}/${result.stats.checked}`;
     document.querySelector('#metricProbing').textContent = String(result.stats.probing);
@@ -90,11 +116,20 @@ function renderJury(result) {
   document.querySelector('#traceList').innerHTML = result.trace.map((step) => `
     <li class="${['blocked', 'leak blocked', 'probing_detected', 'decision withheld'].includes(step.decision) ? 'blocked' : 'done'}">
       <span class="trace-node">${escapeText(NODE_LABELS[step.node] || step.node)}</span>
-      <span class="trace-meta">${escapeText(step.decision)} · ${step.ms.toFixed(1)} мс${step.tokens ? ` · ${step.tokens.total_tokens} ток.` : ''}</span>
+      <span class="trace-meta">${escapeText(stepText(step.decision))} · ${step.ms.toFixed(1)} мс${step.tokens ? ` · ${step.tokens.total_tokens} ток.` : ''}</span>
     </li>`).join('');
 }
 
+function rememberShown(decision, factors) {
+  lastShown = { decision, factors };
+  const feedbackLabel = document.querySelector('#feedbackReasonsLabel');
+  feedbackLabel.textContent = decision === 'отказ'
+    ? 'Назовите своими словами главные причины отказа'
+    : 'Назовите своими словами главные причины решения';
+}
+
 function renderReview(result) {
+  rememberShown('на рассмотрении', []);
   document.querySelector('#resultBadge').textContent = 'НА РАССМОТРЕНИИ';
   document.querySelector('#resultBadge').className = 'result-badge review';
   document.querySelector('#resultTitle').textContent = 'Заявка передана специалисту';
@@ -115,6 +150,7 @@ function renderResult(result) {
     return;
   }
   const rejected = result.decision === 'отказ';
+  rememberShown(result.decision, result.reasons.map((reason) => reason.public_name));
   document.querySelector('#resultBadge').textContent = rejected ? 'ОТКАЗ' : 'ОДОБРЕНО';
   document.querySelector('#resultBadge').className = `result-badge ${rejected ? 'reject' : 'approve'}`;
   document.querySelector('#resultTitle').textContent = rejected ? 'По заявке принято решение об отказе' : 'Заявка предварительно одобрена';
@@ -217,6 +253,21 @@ document.querySelector('#resetSession').addEventListener('click', async () => {
   } catch (_) {
     output.textContent = 'Сброс доступен только на компьютере, где запущен сервер.';
   }
+});
+
+const feedbackForm = document.querySelector('#feedbackForm');
+feedbackForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const status = document.querySelector('#feedbackStatus');
+  const answers = Object.fromEntries(new FormData(feedbackForm).entries());
+  try {
+    await postJson('/api/feedback', { ...answers, decision: lastShown.decision, factors: lastShown.factors });
+    feedbackForm.reset();
+    status.textContent = 'Спасибо! Оценка сохранена.';
+  } catch (_) {
+    status.textContent = 'Не удалось сохранить оценку. Проверьте, что выбраны оценки понятности и доверия.';
+  }
+  status.hidden = false;
 });
 
 juryToggle.addEventListener('change', () => {
