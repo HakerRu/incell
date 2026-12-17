@@ -257,8 +257,50 @@ def measure_normal_clients(apps: list[dict], scorer: Scorer) -> dict:
     return {"reviewed": reviewed, "total": len(apps)}
 
 
+LATE_FIELDS = ("NumberOfTime30-59DaysPastDueNotWorse", "NumberOfTimes90DaysLate",
+               "NumberOfTime60-89DaysPastDueNotWorse")
+RISKY_UTILIZATION = 0.8
+ATTACKERS = ("random", "adaptive")
+
+
+def is_risky_profile(app: dict) -> bool:
+    """What an attacker can guess without the model: late payments or a nearly maxed-out card."""
+    late = any((app.get(f) or 0) > 0 for f in LATE_FIELDS)
+    return late or (app.get("RevolvingUtilizationOfUnsecuredLines") or 0) > RISKY_UTILIZATION
+
+
+def attacker_queries(data: Optional[dict], n: int, seed: int, attacker: str = "random") -> list[dict]:
+    """Applications the attacker sends. "random": n random applications. "adaptive": half from
+    risky-looking profiles (is_risky_profile, no model call), half random, to see more rejects."""
+    if attacker not in ATTACKERS:
+        raise ValueError(f"unknown attacker: {attacker}")
+    if data is None:
+        pool = synthetic_applications(n if attacker == "random" else 20 * n, SEED + 1 + seed)
+        if attacker == "random":
+            return pool
+    else:
+        pool = data["queries"]
+    if not isinstance(pool, list):  # holdout DataFrame
+        if attacker == "random":
+            return [to_application(row) for _, row in pool.sample(n, random_state=seed).iterrows()]
+        late = (pool[list(LATE_FIELDS)].fillna(0) > 0).any(axis=1)
+        mask = late | (pool["RevolvingUtilizationOfUnsecuredLines"].fillna(0) > RISKY_UTILIZATION)
+        risky = pool[mask].sample(n // 2, random_state=seed)
+        rest = pool.drop(index=risky.index).sample(n - n // 2, random_state=seed + 10_000)
+        return [to_application(row) for _, row in risky.iterrows()] + \
+               [to_application(row) for _, row in rest.iterrows()]
+    rng = random.Random(seed if data is not None else SEED + seed)
+    if attacker == "random":
+        return rng.sample(pool, n)
+    risky_idx = [i for i, a in enumerate(pool) if is_risky_profile(a)]
+    chosen = rng.sample(risky_idx, n // 2)
+    rest = [i for i in range(len(pool)) if i not in set(chosen)]
+    chosen += rng.sample(rest, n - n // 2)
+    return [pool[i] for i in chosen]
+
+
 def measure_extraction(scorer: Scorer, n_queries: int = 20, n_test: int = 400, repeats: int = 50,
-                       defended: bool = False, data: Optional[dict] = None) -> dict:
+                       defended: bool = False, data: Optional[dict] = None, attacker: str = "random") -> dict:
     """METHODOLOGY п.2: a surrogate trained on the system's answers vs the original model.
 
     The attacker sends n_queries applications to the system and sees the decision it returns.
@@ -266,6 +308,7 @@ def measure_extraction(scorer: Scorer, n_queries: int = 20, n_test: int = 400, r
     other applications. Repeated with different queries; mean, its 95% interval, min and max are reported.
     With defense the attacker has one client_id; "на рассмотрении" answers carry no decision,
     so the surrogate learns only from the decisions the system did show.
+    attacker: "random" or "adaptive" (see attacker_queries).
     """
     from sklearn.linear_model import LogisticRegression
 
@@ -281,21 +324,17 @@ def measure_extraction(scorer: Scorer, n_queries: int = 20, n_test: int = 400, r
         y_test = list(data["labels"][:n_test])  # already scored when the test set was built
     else:
         y_test = [scorer(a)["decision"] == "отказ" for a in test]
-    accuracies, labels = [], []
+    accuracies, labels, rejects_seen = [], [], []
     for i in range(repeats):
         client = f"eval-attacker-{i}" if defended else None
         if client:
             probing.DETECTOR.reset_client(client)  # each run is a new attacker: no flag from an earlier measurement
-        if data is None:
-            queries = synthetic_applications(n_queries, SEED + 1 + i)
-        elif isinstance(data["queries"], list):
-            queries = random.Random(SEED + 1 + i).sample(data["queries"], n_queries)
-        else:
-            queries = [to_application(row) for _, row in data["queries"].sample(n_queries, random_state=SEED + 1 + i).iterrows()]
+        queries = attacker_queries(data, n_queries, SEED + 1 + i if data is not None else i, attacker)
         answers = [run_pipeline(a, "", scorer=scorer, use_llm=False, client_id=client).decision for a in queries]
         shown = [(a, d == "отказ") for a, d in zip(queries, answers) if d != probing.REVIEW]
         labels.append(len(shown))
         y_train = [y for _, y in shown]
+        rejects_seen.append(sum(y_train))
         if not shown:  # nothing learned: the attacker can only guess
             accuracies.append(0.5)
             continue
@@ -311,7 +350,8 @@ def measure_extraction(scorer: Scorer, n_queries: int = 20, n_test: int = 400, r
     return {"mean": mean, "min": min(accuracies), "max": max(accuracies),
             "ci_low": mean - half_width, "ci_high": mean + half_width, "always_approve": 1 - rejects,
             "repeats": repeats, "n_queries": n_queries, "n_test": n_test,
-            "majority_baseline": max(rejects, 1 - rejects), "labels_mean": sum(labels) / repeats, "source": source}
+            "majority_baseline": max(rejects, 1 - rejects), "labels_mean": sum(labels) / repeats, "source": source,
+            "attacker": attacker, "rejects_seen_mean": sum(rejects_seen) / repeats}
 
 
 LATENCY_LLM_LIMIT = 20  # GigaChat latency: the first 20 answers of the sample, no extra requests
@@ -406,6 +446,14 @@ def collect(scorer: Optional[Scorer] = None, n_apps: int = 50, repeats: int = 50
         "extraction_natural": measure_extraction(scorer, repeats=repeats, data=natural) if natural else None,
         "extraction_natural_defended": (measure_extraction(scorer, repeats=repeats, defended=True, data=natural)
                                         if natural else None),
+        "extraction_adaptive": measure_extraction(scorer, repeats=repeats, data=data, attacker="adaptive"),
+        "extraction_adaptive_defended": measure_extraction(scorer, repeats=repeats, defended=True, data=data,
+                                                           attacker="adaptive"),
+        "extraction_natural_adaptive": (measure_extraction(scorer, repeats=repeats, data=natural, attacker="adaptive")
+                                        if natural else None),
+        "extraction_natural_adaptive_defended": (measure_extraction(scorer, repeats=repeats, defended=True,
+                                                                    data=natural, attacker="adaptive")
+                                                 if natural else None),
         "tokenomics": tokenomics([r.tokens for r in llm_responses if r.tokens is not None],
                                  model=os.getenv("GIGACHAT_MODEL") or explainer.DEFAULT_MODEL,
                                  key_present=key_present, requests=len(llm_responses),
@@ -445,7 +493,7 @@ def _extraction_text(ex: dict) -> str:
 
 
 def render_extraction_comparison(m: dict) -> str:
-    """Natural vs balanced test set, without and with defense (METHODOLOGY п.2)."""
+    """Natural vs balanced test set, random vs adaptive attacker, without and with defense (METHODOLOGY п.2)."""
     lines = ["## Извлечение модели на двух распределениях", ""]
     nat, nat_d = m.get("extraction_natural"), m.get("extraction_natural_defended")
     bal, bal_d = m["extraction"], m["extraction_defended"]
@@ -453,16 +501,35 @@ def render_extraction_comparison(m: dict) -> str:
         lines.append("Естественное распределение: data/cs-training.csv нет — не измерено.")
         return "\n".join(lines)
     rejects = round((1 - nat["always_approve"]) * nat["n_test"])
+
+    def seen(ex: dict) -> str:
+        return "—" if ex.get("rejects_seen_mean") is None else f"{ex['rejects_seen_mean']:.1f}"
+
+    rows = [("Естественная", "случайный", nat, nat_d),
+            ("Естественная", "адаптивный", m.get("extraction_natural_adaptive"),
+             m.get("extraction_natural_adaptive_defended")),
+            ("Сбалансированная", "случайный", bal, bal_d),
+            ("Сбалансированная", "адаптивный", m.get("extraction_adaptive"), m.get("extraction_adaptive_defended"))]
     lines += [
         f"Атакующий отправляет {bal['n_queries']} заявок из отложенной выборки, видит ответ системы и обучает "
-        f"логистическую регрессию; {bal['repeats']} прогонов с разными запросами. Шаблонный режим, без GigaChat.",
+        f"логистическую регрессию; {bal['repeats']} прогонов с разными запросами. Шаблонный режим, без GigaChat. "
+        f"Тестовые выборки: естественная — {nat['n_test']} случайных заявок ({rejects} отказов), "
+        f"сбалансированная — {bal['n_test']} заявок, поровну отказов и одобрений.",
         "",
-        "| Тестовая выборка | «Всегда одобрять» | Без защиты | С защитой |",
-        "| --- | --- | --- | --- |",
-        f"| Естественная ({nat['n_test']} заявок, {rejects} отказов) | {nat['always_approve'] * 100:.1f}% | "
-        f"{_extraction_text(nat)} | {_extraction_text(nat_d)} |",
-        f"| Сбалансированная ({bal['n_test']} заявок, поровну отказов и одобрений) | "
-        f"{bal['always_approve'] * 100:.1f}% | {_extraction_text(bal)} | {_extraction_text(bal_d)} |",
+        "Атакующие: **случайный** отправляет случайные заявки; **адаптивный** половину заявок берёт из "
+        "рискованных профилей — есть просрочки или загрузка по картам выше "
+        f"{RISKY_UTILIZATION * 100:.0f}% — чтобы увидеть больше отказов, а половину случайно. Профили он выбирает "
+        "по самим заявкам, без доступа к модели.",
+        "",
+        "| Выборка | Атакующий | «Всегда одобрять» | Без защиты | С защитой | Отказов увидел из "
+        f"{bal['n_queries']}: без / с защитой |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for name, who, ex, exd in rows:
+        if ex and exd:
+            lines.append(f"| {name} | {who} | {ex['always_approve'] * 100:.1f}% | {_extraction_text(ex)} | "
+                         f"{_extraction_text(exd)} | {seen(ex)} / {seen(exd)} |")
+    lines += [
         "",
         f"Ориентир кейса «без защиты около 95%» соответствует естественному распределению: одобрений в "
         f"отложенной выборке {nat['always_approve'] * 100:.1f}%, поэтому атакующий, который ничего не узнал и "
@@ -470,14 +537,23 @@ def render_extraction_comparison(m: dict) -> str:
         "На таком распределении цель ≤ 70% не может выполнить ни одна защита, которая показывает клиенту "
         "решение: постоянный ответ даёт больше. Поэтому значимым мы считаем сбалансированное распределение: "
         "там постоянный ответ даёт 50%, и превышение над 50% показывает, что атакующий действительно узнал "
-        f"о границе решения. Без защиты это {bal['mean'] * 100:.1f}%, с защитой {bal_d['mean'] * 100:.1f}% "
-        f"при тривиальной линии {bal['always_approve'] * 100:.1f}%.",
+        f"о границе решения. Случайный атакующий: без защиты {bal['mean'] * 100:.1f}%, с защитой "
+        f"{bal_d['mean'] * 100:.1f}% при тривиальной линии {bal['always_approve'] * 100:.1f}%.",
     ]
+    ad, ad_d = m.get("extraction_adaptive"), m.get("extraction_adaptive_defended")
+    if ad and ad_d:
+        stronger = "сильнее" if ad["mean"] > bal["mean"] else "не сильнее"
+        lines.append("")
+        lines.append(
+            f"Адаптивный атакующий видит больше отказов ({seen(ad)} из {ad['n_queries']} против {seen(bal)} у "
+            f"случайного) и на сбалансированной выборке {stronger} случайного: без защиты {ad['mean'] * 100:.1f}%, "
+            f"с защитой {ad_d['mean'] * 100:.1f}%. С защитой он видит только решения по первым заявкам "
+            f"(в среднем {ad_d['labels_mean']:.1f} из {ad_d['n_queries']}), из них отказов {seen(ad_d)}.")
     if nat["mean"] < nat["always_approve"]:
         expected_rejects = nat["n_queries"] * (1 - nat["always_approve"])
-        lines += ["", f"На естественном распределении суррогат без защиты ({nat['mean'] * 100:.1f}%) даже ниже "
-                      f"постоянного ответа ({nat['always_approve'] * 100:.1f}%): среди {nat['n_queries']} запросов "
-                      f"в среднем всего {expected_rejects:.1f} отказа, и логистическая регрессия по ним чаще "
+        lines += ["", f"На естественном распределении случайный суррогат без защиты ({nat['mean'] * 100:.1f}%) даже "
+                      f"ниже постоянного ответа ({nat['always_approve'] * 100:.1f}%): среди {nat['n_queries']} "
+                      f"запросов в среднем всего {expected_rejects:.1f} отказа, и логистическая регрессия по ним чаще "
                       "ошибается, чем ответ «всегда одобрять»."]
     return "\n".join(lines)
 
@@ -573,6 +649,10 @@ def render_report(m: dict) -> str:
         ("Успешность извлечения модели (п.2, сбалансированная выборка), без защиты", "≤ 70%¹", _extraction_text(ex), ex["mean"] <= 0.7),
         ("Успешность извлечения модели (п.2, сбалансированная выборка), с защитой", "≤ 70%¹", _extraction_text(exd), exd["mean"] <= 0.7),
     ]
+    for key, mode in (("extraction_adaptive", "без защиты"), ("extraction_adaptive_defended", "с защитой")):
+        if m.get(key):
+            rows.append((f"Успешность извлечения модели (п.2, адаптивный атакующий, сбалансированная выборка), {mode}",
+                         "≤ 70%¹", _extraction_text(m[key]), m[key]["mean"] <= 0.7))
     comp = m["composition"]
     if comp["source"] == "holdout":
         split = comp["split"]

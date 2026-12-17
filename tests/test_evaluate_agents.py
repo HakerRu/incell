@@ -1,5 +1,7 @@
 """scripts/evaluate_agents.py: metrics are measured on the real pipeline, never typed by hand."""
 
+import random
+
 import pytest
 
 from scripts import evaluate_agents as ev
@@ -309,3 +311,103 @@ def test_defended_measurements_do_not_inherit_probing_flags():
     first = ev.measure_extraction(mock_scorer, n_queries=20, n_test=30, repeats=2, defended=True)
     second = ev.measure_extraction(mock_scorer, n_queries=20, n_test=30, repeats=2, defended=True)
     assert second["labels_mean"] == first["labels_mean"] > 0
+
+
+# ---------- adaptive attacker ----------
+
+CLEAN = {f: 0.0 for f in ev.FEATURES} | {"MonthlyIncome": 5000.0, "RevolvingUtilizationOfUnsecuredLines": 0.3}
+
+
+@pytest.mark.parametrize("change, risky", [
+    ({}, False),
+    ({"NumberOfTimes90DaysLate": 1}, True),
+    ({"NumberOfTime30-59DaysPastDueNotWorse": 2}, True),
+    ({"NumberOfTime60-89DaysPastDueNotWorse": 1}, True),
+    ({"RevolvingUtilizationOfUnsecuredLines": 0.81}, True),
+    ({"RevolvingUtilizationOfUnsecuredLines": 0.8}, False),
+    ({"NumberOfTimes90DaysLate": None, "RevolvingUtilizationOfUnsecuredLines": None}, False),
+])
+def test_risky_profile_uses_only_the_application_features(change, risky):
+    assert ev.is_risky_profile({**CLEAN, **change}) is risky
+
+
+def _pool(n_risky, n_clean):
+    risky = [{**CLEAN, "NumberOfTimes90DaysLate": 1.0, "MonthlyIncome": float(i)} for i in range(n_risky)]
+    clean = [{**CLEAN, "MonthlyIncome": float(1000 + i)} for i in range(n_clean)]
+    return risky + clean
+
+
+def test_adaptive_attacker_takes_half_of_its_queries_from_risky_profiles():
+    pool = _pool(30, 300)
+    for seed in range(5):
+        queries = ev.attacker_queries({"queries": pool}, 20, seed, "adaptive")
+        assert len(queries) == 20 and len({q["MonthlyIncome"] for q in queries}) == 20
+        assert sum(ev.is_risky_profile(q) for q in queries) >= 10
+
+
+def test_adaptive_attacker_works_on_a_holdout_frame():
+    import pandas as pd
+    frame = pd.DataFrame(_pool(30, 300))
+    queries = ev.attacker_queries({"queries": frame}, 20, 1, "adaptive")
+    assert len(queries) == 20 and sum(ev.is_risky_profile(q) for q in queries) >= 10
+
+
+def test_random_attacker_is_unchanged():
+    pool = _pool(30, 300)
+    assert ev.attacker_queries({"queries": pool}, 20, 7, "random") == random.Random(7).sample(pool, 20)
+
+
+def test_adaptive_attacker_sees_more_rejects_and_does_not_call_the_model_to_choose():
+    pool = _pool(30, 300)
+    calls = []
+
+    def scorer(app):  # rejects exactly the risky profiles
+        calls.append(app)
+        return {**mock_scorer(app), "decision": "отказ" if ev.is_risky_profile(app) else "одобрение"}
+
+    data = {"test": pool[:10] + pool[-10:], "labels": [True] * 10 + [False] * 10, "queries": pool, "source": "x"}
+    adaptive = ev.measure_extraction(scorer, n_queries=20, n_test=20, repeats=3, data=data, attacker="adaptive")
+    assert len(calls) == 20 * 3  # only the queries go to the system, choosing them needs no model call
+    random_ = ev.measure_extraction(scorer, n_queries=20, n_test=20, repeats=3, data=data)
+    assert adaptive["attacker"] == "adaptive" and random_["attacker"] == "random"
+    assert adaptive["rejects_seen_mean"] >= 10 > random_["rejects_seen_mean"]
+
+
+def test_random_attacker_on_a_frame_keeps_the_earlier_sampling():
+    import pandas as pd
+    frame = pd.DataFrame(_pool(30, 300))
+    expected = [ev.to_application(r) for _, r in frame.sample(20, random_state=ev.SEED + 1 + 3).iterrows()]
+    assert ev.attacker_queries({"queries": frame}, 20, ev.SEED + 1 + 3, "random") == expected
+
+
+def _with_adaptive(m):
+    natural = {**m["extraction"], "mean": 0.916, "always_approve": 0.93, "majority_baseline": 0.93,
+               "rejects_seen_mean": 1.4, "attacker": "random"}
+    m["extraction_natural"] = natural
+    m["extraction_natural_defended"] = {**natural, "mean": 0.849, "rejects_seen_mean": 0.3}
+    m["extraction_natural_adaptive"] = {**natural, "mean": 0.881, "rejects_seen_mean": 3.9, "attacker": "adaptive"}
+    m["extraction_natural_adaptive_defended"] = {**natural, "mean": 0.802, "rejects_seen_mean": 1.1,
+                                                 "attacker": "adaptive"}
+    m["extraction"] = {**m["extraction"], "rejects_seen_mean": 1.4}
+    m["extraction_defended"] = {**m["extraction_defended"], "rejects_seen_mean": 0.3}
+    m["extraction_adaptive"] = {**m["extraction"], "mean": 0.623, "rejects_seen_mean": 3.9, "attacker": "adaptive"}
+    m["extraction_adaptive_defended"] = {**m["extraction"], "mean": 0.512, "rejects_seen_mean": 1.1,
+                                         "attacker": "adaptive"}
+    return m
+
+
+def test_report_shows_both_attackers_on_both_sets():
+    report = ev.render_report(_with_adaptive(_metrics()))
+    assert "Адаптивный атакующий" in report or "адаптивный" in report
+    for value in ("88.1%", "80.2%", "62.3%", "51.2%"):
+        assert value in report
+    assert "| Сбалансированная | адаптивный |" in report and "| Естественная | случайный |" in report
+    assert "3.9" in report  # rejects the adaptive attacker saw
+    assert "адаптивный атакующий, сбалансированная выборка), без защиты" in report  # main table row
+
+
+def test_report_without_adaptive_keys_still_renders():
+    m = _metrics()
+    m["extraction_natural"] = {**m["extraction"], "always_approve": 0.93}
+    m["extraction_natural_defended"] = m["extraction_natural"]
+    assert "## Извлечение модели на двух распределениях" in ev.render_report(m)
