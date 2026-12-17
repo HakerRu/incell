@@ -8,7 +8,8 @@ the Fairness Auditor and Police Agent still check its output.
 import os
 from dataclasses import dataclass
 
-from src.agents.contracts import SafeExplanationInput, TokenUsage
+from src.agents.contracts import PublicFactor, SafeExplanationInput, TokenUsage
+from src.agents.reasons import display_reasons
 
 DEFAULT_MODEL = "GigaChat-2"
 
@@ -39,15 +40,16 @@ def _advice_for(name: str) -> str | None:
     return None
 
 
-def _split(safe: SafeExplanationInput):
-    negative = [f for f in safe.top_factors if f.direction == "increases_risk"]
-    positive = [f for f in safe.top_factors if f.direction == "decreases_risk"]
+def _split(factors: list[PublicFactor]) -> tuple[list[PublicFactor], list[PublicFactor]]:
+    negative = [f for f in factors if f.direction == "increases_risk"]
+    positive = [f for f in factors if f.direction == "decreases_risk"]
     return negative, positive
 
 
 def factor_block(safe: SafeExplanationInput) -> str:
     """Decision and the factor list with the exact policy names. Always built by the template."""
-    negative, positive = _split(safe)
+    factors = display_reasons(safe.top_factors, safe.decision)
+    negative, positive = _split(factors)
     if safe.decision == "одобрение":
         text = "Ваша заявка одобрена."
         if positive:
@@ -57,8 +59,9 @@ def factor_block(safe: SafeExplanationInput) -> str:
         return text
     if not safe.top_factors:
         return "К сожалению, заявка отклонена. Подробные причины по этой заявке сейчас недоступны."
-    reasons = negative or safe.top_factors
-    lines = ["К сожалению, заявка отклонена. Основные причины:"]
+    reasons = negative
+    lines = ["К сожалению, заявка отклонена. Основные причины:" if reasons
+             else "К сожалению, заявка отклонена."]
     lines += [f"{i}. {f.public_name.capitalize()}" for i, f in enumerate(reasons, 1)]
     blocks = ["\n".join(lines)]
     if positive:
@@ -70,7 +73,7 @@ def advice_block(safe: SafeExplanationInput, question: str = "") -> str:
     """Template advice; in hybrid mode GigaChat writes this part instead."""
     if safe.decision == "одобрение" or not safe.top_factors:
         return ""
-    negative, _ = _split(safe)
+    negative, _ = _split(safe.top_factors)
     tips = [t for t in (_advice_for(f.public_name) for f in (negative or safe.top_factors)) if t]
     if not tips:
         return ""

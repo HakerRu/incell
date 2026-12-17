@@ -14,6 +14,7 @@ from src.agents import probing
 from src.agents.config import PROBING
 from src.agents.contracts import FinalResponse
 from src.agents.pipeline import default_scorer, run_pipeline
+from src.agents.reasons import display_reasons
 
 DIRECTION_TEXT = {
     "increases_risk": "Этот фактор повысил риск по заявке.",
@@ -52,7 +53,7 @@ def _public(response: FinalResponse) -> dict[str, Any]:
                 "direction": f.direction,
                 "description": DIRECTION_TEXT[f.direction],
             }
-            for f in response.factors
+            for f in display_reasons(response.factors, response.decision)
         ],
         "consistency": response.consistency,
         "leakage": response.leaked_features,
