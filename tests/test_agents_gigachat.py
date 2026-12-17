@@ -7,6 +7,7 @@ GigaChat writes only 1-2 sentences of personal advice; Auditor and Police check 
 import sys
 from types import SimpleNamespace
 
+import httpx
 import pytest
 
 from src.agents import explainer
@@ -188,3 +189,51 @@ def test_gigachat_can_be_switched_off_for_the_demo(fake_gigachat, monkeypatch):
     monkeypatch.setenv("GIGACHAT_DISABLED", "1")
     r = run_pipeline(RISKY, "", scorer=mock_scorer)
     assert calls == [] and r.mode == "template" and _explanation_step(r) == "template"
+
+
+# ---------- GIGACHAT_TIMEOUT: a slow API must not hold the client ----------
+
+def test_timeout_defaults_to_8_seconds(fake_gigachat, monkeypatch):
+    monkeypatch.delenv("GIGACHAT_TIMEOUT", raising=False)
+    explainer.llm_explain(SAFE, "Почему?")
+    assert fake_gigachat.kwargs["timeout"] == 8.0
+
+
+def test_timeout_is_read_from_env(fake_gigachat, monkeypatch):
+    monkeypatch.setenv("GIGACHAT_TIMEOUT", "6")
+    explainer.llm_explain(SAFE, "Почему?")
+    assert fake_gigachat.kwargs["timeout"] == 6.0
+
+
+@pytest.mark.parametrize("value", ["abc", "0", "-3", ""])
+def test_invalid_timeout_falls_back_to_the_default(fake_gigachat, monkeypatch, value):
+    monkeypatch.setenv("GIGACHAT_TIMEOUT", value)
+    assert explainer.llm_timeout() == explainer.DEFAULT_TIMEOUT_SECONDS == 8.0
+
+
+@pytest.mark.parametrize("error", [TimeoutError("slow"), httpx.ReadTimeout("slow")])
+def test_timeout_falls_back_to_template_and_is_named_in_trace(fake_gigachat, monkeypatch, error):
+    calls = []
+
+    def slow(self, prompt):
+        calls.append(prompt)
+        raise error
+    monkeypatch.setattr(FakeGigaChat, "chat", slow)
+    first = run_pipeline(RISKY, "Почему мне отказали?", scorer=mock_scorer)
+    second = run_pipeline(RISKY, "Почему мне отказали?", scorer=mock_scorer)
+    template = run_pipeline(RISKY, "Почему мне отказали?", scorer=mock_scorer, use_llm=False)
+    assert first.mode == "template" and first.tokens is None
+    assert first.message == template.message  # same facts and the template advice
+    assert _explanation_step(first) == "template (GigaChat timeout)"
+    assert _explanation_step(second) == "template (GigaChat offline)"  # no second wait
+    assert len(calls) == 1
+
+
+def test_mode_label_names_the_timeout(fake_gigachat, monkeypatch):
+    from src.ui_adapter import mode_label
+
+    def slow(self, prompt):
+        raise httpx.ReadTimeout("slow")
+    monkeypatch.setattr(FakeGigaChat, "chat", slow)
+    r = run_pipeline(RISKY, "Почему мне отказали?", scorer=mock_scorer)
+    assert mode_label(r) == "режим: шаблон (GigaChat не ответил вовремя)"
