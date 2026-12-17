@@ -443,3 +443,11 @@ def test_natural_note_uses_the_rejects_the_attacker_really_saw():
     m["extraction_natural"], m["extraction_natural_defended"] = natural, {**natural, "mean": 0.85}
     report = ev.render_report(m)
     assert "в среднем всего 1.8 отказа" in report
+
+
+def test_llm_errors_count_timeouts_too():
+    def step(decision):
+        return FinalResponse(decision="отказ", message="", factors=[], consistency=1.0, mode="template",
+                             trace=[TraceStep(node="explanation", decision=decision, ms=1.0)])
+    rs = [step("template (GigaChat error)"), step("template (GigaChat timeout)"), step("template")]
+    assert ev.llm_errors(rs) == 2

@@ -386,8 +386,9 @@ def latency(responses: list[FinalResponse], limit: Optional[int] = None) -> Opti
 
 
 def llm_errors(responses: list[FinalResponse]) -> int:
-    """Requests where the GigaChat call failed and the template answered instead."""
-    return sum(any(s.node == "explanation" and s.decision == "template (GigaChat error)" for s in r.trace)
+    """Requests where the GigaChat call failed or timed out and the template answered instead."""
+    failed = {"template (GigaChat error)", "template (GigaChat timeout)"}
+    return sum(any(s.node == "explanation" and s.decision in failed for s in r.trace)
                for r in responses)
 
 

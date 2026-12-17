@@ -44,12 +44,15 @@ STATS = _Stats()
 
 
 LLM_DOWN_STEPS = {"template (GigaChat error)", "template (GigaChat offline)"}
+LLM_TIMEOUT_STEP = "template (GigaChat timeout)"
 
 
 def mode_label(response: FinalResponse) -> str:
     """Which mode answered, in words for the jury panel."""
     if response.mode == "gigachat":
         return "режим: GigaChat (гибрид)"
+    if any(s.node == "explanation" and s.decision == LLM_TIMEOUT_STEP for s in response.trace):
+        return "режим: шаблон (GigaChat не ответил вовремя)"
     if any(s.node == "explanation" and s.decision in LLM_DOWN_STEPS for s in response.trace):
         return "режим: шаблон (GigaChat недоступен)"
     if response.blocked:

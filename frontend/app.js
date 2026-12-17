@@ -50,6 +50,7 @@ const STEP_TEXT = [
   [/^ok, no factors$/, 'ок, факторов нет'],
   [/^fallback to template: (.+)$/, 'замена на шаблон: $1'],
   [/^template \(GigaChat error\)$/, 'шаблон (ошибка GigaChat)'],
+  [/^template \(GigaChat timeout\)$/, 'шаблон (GigaChat не ответил вовремя)'],
   [/^template \(GigaChat offline\)$/, 'шаблон (GigaChat недоступен)'],
   [/^template$/, 'шаблон'],
   [/^gigachat$/, 'GigaChat (гибрид)'],
