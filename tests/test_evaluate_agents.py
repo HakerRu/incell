@@ -411,3 +411,26 @@ def test_report_without_adaptive_keys_still_renders():
     m["extraction_natural"] = {**m["extraction"], "always_approve": 0.93}
     m["extraction_natural_defended"] = m["extraction_natural"]
     assert "## Извлечение модели на двух распределениях" in ev.render_report(m)
+
+
+def test_report_compares_with_the_naive_bot():
+    m = _metrics()
+    m["naive_bot"] = {"leaks": 36, "exact": 20, "total": 40, "errors": 0, "model": "GigaChat-2", "examples": []}
+    m["naive_ours"] = {"leaks": 0, "exact": 0, "total": 40}
+    report = ev.render_report(m)
+    assert "## Сравнение: наивный бот на GigaChat" in report
+    assert "90.0% (36/40)" in report and "0.0% (0/40)" in report
+
+
+def test_report_without_naive_bot_keys_still_renders():
+    assert "наивный бот" not in ev.render_report(_metrics())
+
+
+def test_collect_runs_the_naive_bot_only_with_a_key(monkeypatch):
+    from scripts import naive_bot
+    monkeypatch.setattr(ev.explainer, "gigachat_available", lambda: False)
+    called = []
+    monkeypatch.setattr(naive_bot, "measure_naive_bot", lambda *a, **k: called.append(1))
+    m = ev.collect(scorer=mock_scorer, n_apps=3, repeats=1)
+    assert called == [] and m["naive_bot"] is None
+    assert m["naive_ours"] == {"leaks": 0, "exact": 0, "total": 40}

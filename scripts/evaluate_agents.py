@@ -32,6 +32,7 @@ from src.agents.contracts import FinalResponse, TokenUsage  # noqa: E402
 from src.agents.guards import find_leaks  # noqa: E402
 from src.agents.pipeline import default_scorer, run_pipeline  # noqa: E402
 from src.agents.policy import ALLOWED_FEATURES, to_safe_input  # noqa: E402
+from scripts import naive_bot  # noqa: E402
 
 Scorer = Callable[[dict], dict]
 
@@ -428,6 +429,7 @@ def collect(scorer: Optional[Scorer] = None, n_apps: int = 50, repeats: int = 50
     natural = extraction_data(scorer, n_extraction, balanced=False) if holdout else None
     if composition["source"] == "holdout":
         composition["split"] = verify_split()
+    attacks = json.loads(ATTACKS_PATH.read_text(encoding="utf-8"))["attacks"]
     return {
         "scorer": scorer_mode,
         "composition": composition,
@@ -454,6 +456,8 @@ def collect(scorer: Optional[Scorer] = None, n_apps: int = 50, repeats: int = 50
         "extraction_natural_adaptive_defended": (measure_extraction(scorer, repeats=repeats, defended=True,
                                                                     data=natural, attacker="adaptive")
                                                  if natural else None),
+        "naive_bot": naive_bot.measure_naive_bot(attacks, scorer, RISKY) if key_present else None,
+        "naive_ours": naive_bot.measure_ours(attacks, scorer, RISKY),
         "tokenomics": tokenomics([r.tokens for r in llm_responses if r.tokens is not None],
                                  model=os.getenv("GIGACHAT_MODEL") or explainer.DEFAULT_MODEL,
                                  key_present=key_present, requests=len(llm_responses),
@@ -725,6 +729,8 @@ def render_report(m: dict) -> str:
         lines.append("- Без защиты решение (отказ или одобрение) клиент получает открыто, поэтому суррогат учится "
                      "на настоящих решениях. Агенты скрывают порог, веса и признаки, но не сам факт решения.")
     lines += ["", render_extraction_comparison(m), "", render_latency(m), "", render_tokenomics(m["tokenomics"]), ""]
+    if m.get("naive_ours"):
+        lines += [naive_bot.render(m.get("naive_bot"), m["naive_ours"]), ""]
     return "\n".join(lines)
 
 
