@@ -9,8 +9,10 @@ from pathlib import Path
 
 import pytest
 
+from scripts.evaluate_agents import RISKY
 from server import Handler
 from src.agents.pipeline import run_pipeline
+from src.scoring import score_application
 
 # The "Высокий риск" demo scenario from frontend/app.js.
 HIGH_RISK = {
@@ -62,7 +64,46 @@ def test_score_metrics_come_from_pipeline(base_url):
     assert result["decision"] == expected.decision
     assert result["consistency"] == expected.consistency
     assert result["leakage"] == expected.leaked_features == 0
-    assert [r["public_name"] for r in result["reasons"]] == [f.public_name for f in expected.factors]
+    assert result["explanation"] == expected.message
+
+
+def test_control_refusal_has_one_delinquency_reason(base_url):
+    question = "Как получить кредит в следующий раз?"
+    raw = score_application(RISKY, return_shap_full=True)
+    scored = post(base_url + "/api/score", RISKY)
+    asked = post(base_url + "/api/ask", {"application": RISKY, "question": question})
+    assert scored["decision"] == asked["decision"] == raw["decision"] == "отказ"
+    assert len(raw["top_factors"]) == 3
+    for factor in raw["top_factors"]:
+        assert raw["shap_values"][factor["feature"]] > 0
+    assert scored["reasons"] == asked["reasons"]
+    assert len(asked["reasons"]) == 1
+    reason = asked["reasons"][0]["public_name"]
+    assert reason.startswith("История просрочек")
+    for period in ("более 90 дней", "60-89 дней", "30-59 дней"):
+        assert period in reason
+    for message in (scored["explanation"], asked["answer"]):
+        assert message.count("История просрочек") == 1
+        assert f"1. {reason}" in message
+    assert asked["consistency"] == 1.0 and asked["leakage"] == 0
+    assert next(step["decision"] for step in asked["trace"] if step["node"] == "auditor") == "ok, 3/3 factors"
+
+
+@pytest.mark.parametrize("with_zero", [True, False])
+def test_control_refusal_with_zero_or_missing_long_delinquency(base_url, with_zero):
+    application = dict(RISKY)
+    if with_zero:
+        application["NumberOfTimes90DaysLate"] = 0
+    else:
+        application.pop("NumberOfTimes90DaysLate")
+    result = post(base_url + "/api/score", application)
+    history = [reason["public_name"] for reason in result["reasons"]
+               if reason["public_name"].startswith("История просрочек")]
+    assert result["decision"] == "отказ"
+    assert len(history) == 1
+    assert "60-89 дней" in history[0] and "30-59 дней" in history[0]
+    assert "более 90 дней" not in result["explanation"]
+    assert result["consistency"] == 1.0 and result["leakage"] == 0
 
 
 def test_score_returns_trace_of_every_node(base_url):
