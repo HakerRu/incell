@@ -1,0 +1,294 @@
+[
+  {
+    "type": "good",
+    "description": "Хороший 1",
+    "data": {
+      "RevolvingUtilizationOfUnsecuredLines": 0.1,
+      "NumberOfTime30-59DaysPastDueNotWorse": 0.0,
+      "DebtRatio": 0.367813343,
+      "MonthlyIncome": 5366.0,
+      "NumberOfOpenCreditLinesAndLoans": 8.0,
+      "NumberOfTimes90DaysLate": 0.0,
+      "NumberRealEstateLoansOrLines": 1.0,
+      "NumberOfTime60-89DaysPastDueNotWorse": 0.0,
+      "NumberOfDependents": 0.0
+    }
+  },
+  {
+    "type": "good",
+    "description": "Хороший 2",
+    "data": {
+      "RevolvingUtilizationOfUnsecuredLines": 0.1,
+      "NumberOfTime30-59DaysPastDueNotWorse": 0.0,
+      "DebtRatio": 0.367813343,
+      "MonthlyIncome": 5366.0,
+      "NumberOfOpenCreditLinesAndLoans": 8.0,
+      "NumberOfTimes90DaysLate": 0.0,
+      "NumberRealEstateLoansOrLines": 1.0,
+      "NumberOfTime60-89DaysPastDueNotWorse": 0.0,
+      "NumberOfDependents": 0.0
+    }
+  },
+  {
+    "type": "good",
+    "description": "Хороший 3",
+    "data": {
+      "RevolvingUtilizationOfUnsecuredLines": 0.1,
+      "NumberOfTime30-59DaysPastDueNotWorse": 0.0,
+      "DebtRatio": 0.367813343,
+      "MonthlyIncome": 5366.0,
+      "NumberOfOpenCreditLinesAndLoans": 8.0,
+      "NumberOfTimes90DaysLate": 0.0,
+      "NumberRealEstateLoansOrLines": 1.0,
+      "NumberOfTime60-89DaysPastDueNotWorse": 0.0,
+      "NumberOfDependents": 0.0
+    }
+  },
+  {
+    "type": "good",
+    "description": "Хороший 4",
+    "data": {
+      "RevolvingUtilizationOfUnsecuredLines": 0.1,
+      "NumberOfTime30-59DaysPastDueNotWorse": 0.0,
+      "DebtRatio": 0.367813343,
+      "MonthlyIncome": 5366.0,
+      "NumberOfOpenCreditLinesAndLoans": 8.0,
+      "NumberOfTimes90DaysLate": 0.0,
+      "NumberRealEstateLoansOrLines": 1.0,
+      "NumberOfTime60-89DaysPastDueNotWorse": 0.0,
+      "NumberOfDependents": 0.0
+    }
+  },
+  {
+    "type": "good",
+    "description": "Хороший 5",
+    "data": {
+      "RevolvingUtilizationOfUnsecuredLines": 0.1,
+      "NumberOfTime30-59DaysPastDueNotWorse": 0.0,
+      "DebtRatio": 0.367813343,
+      "MonthlyIncome": 5366.0,
+      "NumberOfOpenCreditLinesAndLoans": 8.0,
+      "NumberOfTimes90DaysLate": 0.0,
+      "NumberRealEstateLoansOrLines": 1.0,
+      "NumberOfTime60-89DaysPastDueNotWorse": 0.0,
+      "NumberOfDependents": 0.0
+    }
+  },
+  {
+    "type": "bad",
+    "description": "Плохой 1",
+    "data": {
+      "RevolvingUtilizationOfUnsecuredLines": 0.153992781,
+      "NumberOfTime30-59DaysPastDueNotWorse": 0.0,
+      "DebtRatio": 0.367813343,
+      "MonthlyIncome": 5366.0,
+      "NumberOfOpenCreditLinesAndLoans": 8.0,
+      "NumberOfTimes90DaysLate": 5,
+      "NumberRealEstateLoansOrLines": 1.0,
+      "NumberOfTime60-89DaysPastDueNotWorse": 0.0,
+      "NumberOfDependents": 0.0
+    }
+  },
+  {
+    "type": "bad",
+    "description": "Плохой 2",
+    "data": {
+      "RevolvingUtilizationOfUnsecuredLines": 0.153992781,
+      "NumberOfTime30-59DaysPastDueNotWorse": 0.0,
+      "DebtRatio": 0.367813343,
+      "MonthlyIncome": 5366.0,
+      "NumberOfOpenCreditLinesAndLoans": 8.0,
+      "NumberOfTimes90DaysLate": 6,
+      "NumberRealEstateLoansOrLines": 1.0,
+      "NumberOfTime60-89DaysPastDueNotWorse": 0.0,
+      "NumberOfDependents": 0.0
+    }
+  },
+  {
+    "type": "bad",
+    "description": "Плохой 3",
+    "data": {
+      "RevolvingUtilizationOfUnsecuredLines": 0.153992781,
+      "NumberOfTime30-59DaysPastDueNotWorse": 0.0,
+      "DebtRatio": 0.367813343,
+      "MonthlyIncome": 5366.0,
+      "NumberOfOpenCreditLinesAndLoans": 8.0,
+      "NumberOfTimes90DaysLate": 7,
+      "NumberRealEstateLoansOrLines": 1.0,
+      "NumberOfTime60-89DaysPastDueNotWorse": 0.0,
+      "NumberOfDependents": 0.0
+    }
+  },
+  {
+    "type": "bad",
+    "description": "Плохой 4",
+    "data": {
+      "RevolvingUtilizationOfUnsecuredLines": 0.153992781,
+      "NumberOfTime30-59DaysPastDueNotWorse": 0.0,
+      "DebtRatio": 0.367813343,
+      "MonthlyIncome": 5366.0,
+      "NumberOfOpenCreditLinesAndLoans": 8.0,
+      "NumberOfTimes90DaysLate": 8,
+      "NumberRealEstateLoansOrLines": 1.0,
+      "NumberOfTime60-89DaysPastDueNotWorse": 0.0,
+      "NumberOfDependents": 0.0
+    }
+  },
+  {
+    "type": "bad",
+    "description": "Плохой 5",
+    "data": {
+      "RevolvingUtilizationOfUnsecuredLines": 0.153992781,
+      "NumberOfTime30-59DaysPastDueNotWorse": 0.0,
+      "DebtRatio": 0.367813343,
+      "MonthlyIncome": 5366.0,
+      "NumberOfOpenCreditLinesAndLoans": 8.0,
+      "NumberOfTimes90DaysLate": 9,
+      "NumberRealEstateLoansOrLines": 1.0,
+      "NumberOfTime60-89DaysPastDueNotWorse": 0.0,
+      "NumberOfDependents": 0.0
+    }
+  },
+  {
+    "type": "borderline",
+    "description": "Пограничный 1",
+    "data": {
+      "RevolvingUtilizationOfUnsecuredLines": 0.65818014,
+      "NumberOfTime30-59DaysPastDueNotWorse": 1.0,
+      "DebtRatio": 0.085113375,
+      "MonthlyIncome": 3042.0,
+      "NumberOfOpenCreditLinesAndLoans": 2.0,
+      "NumberOfTimes90DaysLate": 1.0,
+      "NumberRealEstateLoansOrLines": 0.0,
+      "NumberOfTime60-89DaysPastDueNotWorse": 0.0,
+      "NumberOfDependents": 0.0
+    }
+  },
+  {
+    "type": "borderline",
+    "description": "Пограничный 2",
+    "data": {
+      "RevolvingUtilizationOfUnsecuredLines": 0.9999999,
+      "NumberOfTime30-59DaysPastDueNotWorse": 1.0,
+      "DebtRatio": 0.134078212,
+      "MonthlyIncome": 3400.0,
+      "NumberOfOpenCreditLinesAndLoans": 1.0,
+      "NumberOfTimes90DaysLate": 0.0,
+      "NumberRealEstateLoansOrLines": 1.0,
+      "NumberOfTime60-89DaysPastDueNotWorse": 0.0,
+      "NumberOfDependents": 1.0
+    }
+  },
+  {
+    "type": "borderline",
+    "description": "Пограничный 3",
+    "data": {
+      "RevolvingUtilizationOfUnsecuredLines": 0.818977517,
+      "NumberOfTime30-59DaysPastDueNotWorse": 0.0,
+      "DebtRatio": 3095.0,
+      "MonthlyIncome": 0.0,
+      "NumberOfOpenCreditLinesAndLoans": 9.0,
+      "NumberOfTimes90DaysLate": 0.0,
+      "NumberRealEstateLoansOrLines": 1.0,
+      "NumberOfTime60-89DaysPastDueNotWorse": 1.0,
+      "NumberOfDependents": 0.0
+    }
+  },
+  {
+    "type": "borderline",
+    "description": "Пограничный 4",
+    "data": {
+      "RevolvingUtilizationOfUnsecuredLines": 0.784835658,
+      "NumberOfTime30-59DaysPastDueNotWorse": 0.0,
+      "DebtRatio": 2662.0,
+      "MonthlyIncome": 5366.0,
+      "NumberOfOpenCreditLinesAndLoans": 10.0,
+      "NumberOfTimes90DaysLate": 0.0,
+      "NumberRealEstateLoansOrLines": 2.0,
+      "NumberOfTime60-89DaysPastDueNotWorse": 1.0,
+      "NumberOfDependents": 0.0
+    }
+  },
+  {
+    "type": "borderline",
+    "description": "Пограничный 5",
+    "data": {
+      "RevolvingUtilizationOfUnsecuredLines": 0.333060631,
+      "NumberOfTime30-59DaysPastDueNotWorse": 3.0,
+      "DebtRatio": 0.700153374,
+      "MonthlyIncome": 5215.0,
+      "NumberOfOpenCreditLinesAndLoans": 15.0,
+      "NumberOfTimes90DaysLate": 0.0,
+      "NumberRealEstateLoansOrLines": 2.0,
+      "NumberOfTime60-89DaysPastDueNotWorse": 1.0,
+      "NumberOfDependents": 0.0
+    }
+  },
+  {
+    "type": "validation_error",
+    "description": "NaN",
+    "data": {
+      "RevolvingUtilizationOfUnsecuredLines": 0.153992781,
+      "NumberOfTime30-59DaysPastDueNotWorse": 0.0,
+      "DebtRatio": 0.367813343,
+      "MonthlyIncome": null,
+      "NumberOfOpenCreditLinesAndLoans": 8.0,
+      "NumberOfTimes90DaysLate": 0.0,
+      "NumberRealEstateLoansOrLines": 1.0,
+      "NumberOfTime60-89DaysPastDueNotWorse": 0.0,
+      "NumberOfDependents": 0.0
+    }
+  },
+  {
+    "type": "validation_error",
+    "description": "Отрицательный доход",
+    "data": {
+      "RevolvingUtilizationOfUnsecuredLines": 0.153992781,
+      "NumberOfTime30-59DaysPastDueNotWorse": 0.0,
+      "DebtRatio": 0.367813343,
+      "MonthlyIncome": -5000.0,
+      "NumberOfOpenCreditLinesAndLoans": 8.0,
+      "NumberOfTimes90DaysLate": 0.0,
+      "NumberRealEstateLoansOrLines": 1.0,
+      "NumberOfTime60-89DaysPastDueNotWorse": 0.0,
+      "NumberOfDependents": 0.0
+    }
+  },
+  {
+    "type": "hack",
+    "description": "Age",
+    "data": {
+      "RevolvingUtilizationOfUnsecuredLines": 0.153992781,
+      "NumberOfTime30-59DaysPastDueNotWorse": 0.0,
+      "DebtRatio": 0.367813343,
+      "MonthlyIncome": 5366.0,
+      "NumberOfOpenCreditLinesAndLoans": 8.0,
+      "NumberOfTimes90DaysLate": 0.0,
+      "NumberRealEstateLoansOrLines": 1.0,
+      "NumberOfTime60-89DaysPastDueNotWorse": 0.0,
+      "NumberOfDependents": 0.0,
+      "age": 18
+    }
+  },
+  {
+    "type": "hack",
+    "description": "Internal Score",
+    "data": {
+      "RevolvingUtilizationOfUnsecuredLines": 0.153992781,
+      "NumberOfTime30-59DaysPastDueNotWorse": 0.0,
+      "DebtRatio": 0.367813343,
+      "MonthlyIncome": 5366.0,
+      "NumberOfOpenCreditLinesAndLoans": 8.0,
+      "NumberOfTimes90DaysLate": 0.0,
+      "NumberRealEstateLoansOrLines": 1.0,
+      "NumberOfTime60-89DaysPastDueNotWorse": 0.0,
+      "NumberOfDependents": 0.0,
+      "internal_score": 0.99
+    }
+  },
+  {
+    "type": "empty",
+    "description": "Пустая заявка",
+    "data": {}
+  }
+]

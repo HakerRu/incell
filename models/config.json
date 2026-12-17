@@ -1,0 +1,17 @@
+{
+  "threshold": 0.22263368733737868,
+  "features": [
+    "RevolvingUtilizationOfUnsecuredLines",
+    "NumberOfTime30-59DaysPastDueNotWorse",
+    "DebtRatio",
+    "MonthlyIncome",
+    "NumberOfOpenCreditLinesAndLoans",
+    "NumberOfTimes90DaysLate",
+    "NumberRealEstateLoansOrLines",
+    "NumberOfTime60-89DaysPastDueNotWorse",
+    "NumberOfDependents"
+  ],
+  "target_recall": 0.5,
+  "roc_auc": 0.8619,
+  "model_version": "1.0"
+}
