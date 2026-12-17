@@ -13,6 +13,8 @@ from src.agents.contracts import PublicFactor, SafeExplanationInput, TokenUsage
 from src.agents.reasons import display_reasons
 
 DEFAULT_MODEL = "GigaChat-2"
+# A slow answer must not hold the client: after this many seconds the template answers instead.
+DEFAULT_TIMEOUT_SECONDS = 8.0
 
 try:  # read GIGACHAT_CREDENTIALS from .env in the repository root
     from dotenv import load_dotenv
@@ -132,6 +134,20 @@ class LLMResult:
     usage: TokenUsage
 
 
+def llm_timeout() -> float:
+    """GIGACHAT_TIMEOUT in seconds; a missing, invalid or non-positive value gives the default."""
+    try:
+        value = float(os.getenv("GIGACHAT_TIMEOUT", ""))
+    except ValueError:
+        return DEFAULT_TIMEOUT_SECONDS
+    return value if value > 0 else DEFAULT_TIMEOUT_SECONDS
+
+
+def is_timeout(error: BaseException) -> bool:
+    """True for TimeoutError and the SDK's httpx timeouts (ReadTimeout, ConnectTimeout, ...)."""
+    return any("Timeout" in cls.__name__ for cls in type(error).__mro__)
+
+
 def llm_explain(safe: SafeExplanationInput, question: str) -> LLMResult:
     """Ask GigaChat for 1-2 sentences of personal advice. Only SafeExplanationInput goes into the prompt.
 
@@ -152,7 +168,7 @@ def llm_explain(safe: SafeExplanationInput, question: str) -> LLMResult:
         scope=os.getenv("GIGACHAT_SCOPE", "GIGACHAT_API_PERS"),
         verify_ssl_certs=os.getenv("GIGACHAT_VERIFY_SSL", "false").lower() == "true",
         model=os.getenv("GIGACHAT_MODEL") or DEFAULT_MODEL,
-        timeout=30,
+        timeout=llm_timeout(),
     ) as giga:
         response = giga.chat(prompt)
     usage = TokenUsage(

@@ -97,6 +97,8 @@ def policy_node(state: State) -> State:
 
 
 def _explanation_summary(state: State, out: State) -> str:
+    if out.get("llm_timeout"):
+        return "template (GigaChat timeout)"
     if out.get("llm_error"):
         return "template (GigaChat error)"
     if out.get("llm_offline"):
@@ -116,9 +118,10 @@ def explanation_node(state: State) -> State:
             result = explainer.llm_explain(safe, question)
             text = explainer.combine(explainer.factor_block(safe), result.text)
             return {"text": text, "mode": "gigachat", "tokens": result.usage}
-        except Exception:  # API or network error: the client still gets the template answer
+        except Exception as error:  # API, network error or timeout: the client still gets the template answer
             explainer.mark_llm_failed()
-            return {"text": explainer.template_explain(safe, question), "mode": "template", "llm_error": True}
+            failure = "llm_timeout" if explainer.is_timeout(error) else "llm_error"
+            return {"text": explainer.template_explain(safe, question), "mode": "template", failure: True}
     return {"text": explainer.template_explain(safe, question), "mode": "template"}
 
 
