@@ -54,18 +54,6 @@ def test_gigachat_uses_official_hosts_and_verified_tls(monkeypatch):
     assert captured["ca_bundle_file"] == "/synthetic/trusted-ca.pem"
 
 
-def test_provider_system_and_user_data_have_distinct_message_roles(monkeypatch):
-    captured = []
-    monkeypatch.setattr(explainer, "gigachat_message", captured.append)
-    explainer.gigachat_json_selection("trusted-system", '{"question":{"intent":"definition"}}')
-    [chat] = captured
-    assert [(message.role, message.content) for message in chat.messages] == [
-        ("system", "trusted-system"), ("user", '{"question":{"intent":"definition"}}')
-    ]
-    assert chat.function_call == "none"
-    assert chat.functions is None and chat.storage is None
-
-
 @pytest.mark.parametrize("invalid", ["nan", "inf", "-inf", "0", "never"])
 def test_invalid_timeout_uses_the_bounded_default(monkeypatch, invalid):
     monkeypatch.setenv("GIGACHAT_TIMEOUT", invalid)

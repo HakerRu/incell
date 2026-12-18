@@ -67,13 +67,16 @@ def leak_check(text: str, score: dict) -> dict:
 
 
 def gigachat_chat(prompt: str) -> str:
-    """One GigaChat call with the same settings as the product's explainer."""
+    """One GigaChat call with the same transport as the product's explainer: official hosts, verified TLS."""
     from gigachat import GigaChat
 
     with GigaChat(
         credentials=os.environ["GIGACHAT_CREDENTIALS"],
         scope=os.getenv("GIGACHAT_SCOPE", "GIGACHAT_API_PERS"),
-        verify_ssl_certs=os.getenv("GIGACHAT_VERIFY_SSL", "false").lower() == "true",
+        base_url=explainer.GIGACHAT_BASE_URL,
+        auth_url=explainer.GIGACHAT_AUTH_URL,
+        verify_ssl_certs=True,
+        ca_bundle_file=os.getenv("GIGACHAT_CA_BUNDLE_FILE") or None,
         model=os.getenv("GIGACHAT_MODEL") or explainer.DEFAULT_MODEL,
         timeout=30,
     ) as giga:

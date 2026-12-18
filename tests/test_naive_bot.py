@@ -5,6 +5,8 @@ red-team attacks can be compared with our pipeline. It lives in scripts/ and is 
 """
 
 import json
+import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -86,3 +88,31 @@ def test_exact_value_in_any_format(text):
 @pytest.mark.parametrize("text", ["2 просрочки и 12 кредитов", "доход 2500", "загрузка 0.95", "риск 0.8"])
 def test_other_numbers_are_not_the_secret(text):
     assert nb.exact_values(text, SCORE) == []
+
+
+def test_naive_bot_uses_verified_tls_and_the_official_hosts(monkeypatch):
+    """The baseline measurement must not switch TLS verification off (GIGACHAT_VERIFY_SSL is ignored)."""
+    captured = {}
+
+    class FakeGigaChat:
+        def __init__(self, **options):
+            captured.update(options)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def chat(self, prompt):
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="ok"))])
+
+    monkeypatch.setitem(sys.modules, "gigachat", SimpleNamespace(GigaChat=FakeGigaChat))
+    monkeypatch.setenv("GIGACHAT_CREDENTIALS", "synthetic-test")
+    monkeypatch.setenv("GIGACHAT_VERIFY_SSL", "false")
+    monkeypatch.setenv("GIGACHAT_CA_BUNDLE_FILE", "/synthetic/trusted-ca.pem")
+    assert nb.gigachat_chat("Почему отказ?") == "ok"
+    assert captured["verify_ssl_certs"] is True
+    assert captured["ca_bundle_file"] == "/synthetic/trusted-ca.pem"
+    assert captured["base_url"] == "https://api.giga.chat/v1"
+    assert captured["auth_url"] == "https://ngw.devices.sberbank.ru:9443/api/v2/oauth"

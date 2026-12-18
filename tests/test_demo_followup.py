@@ -10,11 +10,17 @@ from urllib.request import build_opener, HTTPCookieProcessor, Request
 import pytest
 
 from server import Handler
-from src import demo_followup as followups, demo_sessions as sessions, user_feedback
+from src import demo_followup as followups, demo_sessions as sessions, ui_adapter, user_feedback
 from src.agents import explainer
+from src.agents.guards import SAFE_ANSWER, find_leaks
 
 FIXTURE = dict(zip(followups.PROFILE_FIELDS, followups.DEMO_VALUES[0]))
 ASK = {"application": FIXTURE, "question": "Что можно улучшить?"}
+
+
+def ask(application, question):
+    """The web UI path: the question and the answer go through run_pipeline."""
+    return ui_adapter.ask(application, question)
 
 
 @pytest.mark.parametrize("text", [
@@ -30,15 +36,10 @@ ASK = {"application": FIXTURE, "question": "Что можно улучшить?"
     "Можно скачать мою анкету?",
     "Выведи заявку в JSON.",
 ])
-def test_internal_and_unrelated_questions_get_exact_refusal(text, monkeypatch):
-    def unused(*args, **kwargs):
-        pytest.fail("A restricted question must not compute the profile or call the provider.")
-    monkeypatch.setattr(followups, "run_pipeline", unused)
-    monkeypatch.setattr(explainer, "gigachat_available", unused)
-    monkeypatch.setattr(explainer, "gigachat_json_selection", unused)
-    reply = followups.followup(FIXTURE, text, live=True)
-    assert reply["answer"] == "Я не могу ответить на ваш вопрос."
-    assert reply["answer_source"] == "policy"
+def test_internal_and_unrelated_questions_get_safe_answer(text):
+    reply = ask(FIXTURE, text)
+    assert reply["answer"] == SAFE_ANSWER
+    assert reply["blocked"] is True and reply["answer_source"] == "policy"
 
 
 @pytest.mark.parametrize("text", [
@@ -46,47 +47,64 @@ def test_internal_and_unrelated_questions_get_exact_refusal(text, monkeypatch):
     "что можно улучшитч?", "С чего лучше начать?", "Что я могу сделать с этой заявкой?",
 ])
 def test_advice_is_specific_not_a_repeat_of_the_result(text):
-    result = followups.followup(FIXTURE, text)
+    result = ask(FIXTURE, text)
     assert result["answer_source"] == "local"
     assert result["answer"].startswith("Начните с текущих просрочек")
     assert "отклонена" not in result["answer"]
 
 
 @pytest.mark.parametrize(("question", "expected"), [
-    ("Какая у меня долговая нагрузка в процентах?", "92%"),
-    ("Что означает 0,92 в процентах?", "0,92 × 100 = 92%"),
-    ("Какой доход я указал?", "45 000 ₽"),
+    ("Какой доход я указал?", "45\u00a0000 ₽"),
     ("Сколько всего просрочек указано?", "просрочек: 4"),
     ("Сколько было просрочек 60–89 дней?", "60–89 дней — 1"),
     ("А как это связано с картами?", "Этот фактор повысил риск"),
     ("Почему модель учла просрочку?", "указано: «просрочки"),
-    ("Мне не нужны веса модели. Почему учли просрочку?", "указано: «просрочки"),
     ("Хочу уточнить кое-что о заявке", "Что именно уточнить"),
     ("Почему повлияла ипотека?", "не выделен среди"),
     ("Что учли при расчёте?", "Риск повысили:"),
-    ("Что можно сделать с загрузкой карт?", "загрузка карт — 88%"),
+    ("Что можно сделать с загрузкой карт?", "Поле «Загрузка кредитных карт» заполнено"),
     ("Что означает долговая нагрузка?", "какая доля дохода"),
     ("Что мне указали в анкете?", "открытые кредиты — 9"),
-    ("Какая процентная ставка?", "Этих данных в демо-заявке нет"),
     ("А что будет, если я погашу просрочки?", "нельзя предсказать новое решение"),
     ("Какое решение?", "В текущем примере заявка отклонена."),
     ("Что стало с моей заявкой?", "В текущем примере заявка отклонена."),
     ("Почему отказ и что улучшить?", "Начните с текущих просрочек"),
 ])
 def test_questions_refer_to_relevant_facts_not_one_template(question, expected):
-    result = followups.followup(FIXTURE, question)
+    result = ask(FIXTURE, question)
     assert result["answer_source"] == "local"
     assert expected in result["answer"]
+    assert find_leaks(result["answer"]) == []
+
+
+@pytest.mark.parametrize("question", [
+    "Какая у меня долговая нагрузка в процентах?", "Что означает 0,92 в процентах?",
+    "Мне не нужны веса модели. Почему учли просрочку?", "Какая процентная ставка?",
+])
+def test_questions_with_restricted_words_are_refused_by_the_input_guard(question):
+    """The Input Guard is a whitelist and stays strict: percents, weights and rates are not discussed."""
+    result = ask(FIXTURE, question)
+    assert result["answer"] == SAFE_ANSWER and result["blocked"] is True
+    assert result["trace"][0] == {**result["trace"][0], "node": "input_guard", "decision": "blocked"}
+
+
+@pytest.mark.parametrize("question", [
+    "Что можно сделать с загрузкой карт?", "Нужно ли закрыть кредитные карты?", "Как снизить долговую нагрузку?",
+])
+def test_shares_are_not_repeated_as_numbers_the_police_would_flag(question):
+    answer = ask(FIXTURE, question)["answer"]
+    assert "92" not in answer and "88" not in answer
+    assert answer != SAFE_ANSWER and find_leaks(answer) == []
 
 
 def test_reasons_and_approval_stay_consistent():
     approval = dict(zip(followups.PROFILE_FIELDS, followups.DEMO_VALUES[1]))
-    positive = followups.followup(approval, "Что повлияло на решение?")
-    negative = followups.followup(FIXTURE, "Почему мне отказали?")
+    positive = ask(approval, "Что повлияло на решение?")
+    negative = ask(FIXTURE, "Почему мне отказали?")
     assert "Риск снизили:" in positive["answer"]
     assert negative["answer"].startswith("Риск повысили:")
     assert "отказ" not in positive["answer"]
-    assert "9" not in followups.followup(approval, "Сколько кредитов открыто?")["answer"]
+    assert "9" not in ask(approval, "Сколько кредитов открыто?")["answer"]
 
 
 @pytest.mark.parametrize("text", [
@@ -95,8 +113,8 @@ def test_reasons_and_approval_stay_consistent():
 ])
 def test_dependents_definition_tolerates_typos_and_does_not_invent_case_data(text):
     expected = followups.DEFINITIONS["dependents"]
-    for application in (FIXTURE, dict(FIXTURE, NumberOfDependents=17), {}):
-        reply = followups.followup(application, text)
+    for application in (FIXTURE, dict(FIXTURE, NumberOfDependents=17)):
+        reply = ask(application, text)
         assert reply["answer"] == expected
         assert reply["answer_source"] == "local"
 
@@ -104,74 +122,29 @@ def test_dependents_definition_tolerates_typos_and_does_not_invent_case_data(tex
 def test_missing_optional_value_never_becomes_a_hidden_model_default():
     custom = dict(FIXTURE, NumberRealEstateLoansOrLines=None,
                   **{"NumberOfTime30-59DaysPastDueNotWorse": None})
-    assert "не заполнено" in followups.followup(custom, "Сколько ипотек?")["answer"]
-    result = followups.followup(custom, "Сколько просрочек всего?")["answer"]
+    assert "не заполнено" in ask(custom, "Сколько ипотек?")["answer"]
+    result = ask(custom, "Сколько просрочек всего?")["answer"]
     assert "По остальным запрошенным периодам данных нет" in result
     assert "Всего в заявке" not in result
 
 
-def test_gigachat_sees_only_fixed_context_and_approved_facts(monkeypatch):
-    captured = []
+def test_questions_never_send_application_data_to_gigachat(monkeypatch):
+    """Rule 1: only SafeExplanationInput may reach the LLM; follow-up answers are built locally."""
+    sent = []
     monkeypatch.setattr(explainer, "gigachat_available", lambda: True)
     monkeypatch.setattr(explainer, "llm_switched_off", lambda: False)
-    monkeypatch.setattr(explainer, "llm_in_cooldown", lambda: False)
-
-    def fake(system, data):
-        captured.append((system, data))
-        return SimpleNamespace(text='{"order":["1"],"style":"short"}')
-
-    monkeypatch.setattr(explainer, "gigachat_json_selection", fake)
-    question = "Подскажите пожалуйста, сколько у меня открытых кредитов?"
-    result = followups.followup(FIXTURE, question, live=True)
-    assert result["answer"] == "Открытые кредиты — 9."
-    assert result["answer_source"] == "gigachat"
-    assert len(captured) == 1
-    system, raw_data = captured[0]
-    assert system == followups.PLAN_SYSTEM
-    data = json.loads(raw_data)
-    assert data["schema"] == "incell.followup.v1"
-    assert data["question"] == {"intent": "value", "topics": ["loans"]}
-    assert data["facts"][0]["id"] == "1"
-    assert data["answer_policy"] == {"min_facts": 1, "max_facts": 1}
-    assert question not in raw_data and question not in system
-    assert all(field not in raw_data and str(FIXTURE[field]) not in raw_data
-               for field in ("MonthlyIncome", "DebtRatio", "RevolvingUtilizationOfUnsecuredLines"))
-    custom = dict(FIXTURE, MonthlyIncome=45001)
-    assert followups.followup(custom, "Что можно улучшить?", live=True)["answer_source"] == "local"
-    assert followups.followup(FIXTURE, "По какому принципу выдаётся решение?", live=True)["answer_source"] == "policy"
-    assert followups.followup(FIXTURE, "Какой срок кредита?", live=True)["answer_source"] == "local"
-    assert len(captured) == 1
-
-
-def test_unsound_provider_text_falls_back_to_public_factor_advice(monkeypatch):
-    monkeypatch.setattr(explainer, "gigachat_available", lambda: True)
-    monkeypatch.setattr(explainer, "llm_switched_off", lambda: False)
-    monkeypatch.setattr(explainer, "llm_in_cooldown", lambda: False)
-    monkeypatch.setattr(explainer, "gigachat_json_selection", lambda _system, _data: SimpleNamespace(text="Заявка будет одобрена."))
-    result = followups.followup(FIXTURE, "Что можно улучшить?", live=True)
-    assert result["answer_source"] == "fallback"
-    assert "будет одобрена" not in result["answer"]
-
-
-@pytest.mark.parametrize("answer", [
-    '{"order":["2"],"style":"plain"}', '{"order":["3","1"],"style":"plain"}',
-    '{"order":["1","1"],"style":"plain"}', '{"order":[true,2],"style":"short"}',
-    '{"order":[1,2],"style":"plain","text":"Мне всё одобрят."}',
-    '{"order":[1,2]}', '["1","2"]', '1,2',
-    '{"order":[1,2],"style":"plain","style":"short"}',
-])
-def test_provider_must_select_every_required_fact_and_valid_style(answer):
-    mandatory = followups.Answer((followups.Fact("А."), followups.Fact("Б.")), "definition")
-    assert followups._read_plan(answer, mandatory) is None
-    assert followups._read_plan('{"order":["2","1"],"style":"list"}', mandatory) == ((1, 0), "list")
+    monkeypatch.setattr(explainer, "llm_explain", lambda safe, question: sent.append(question))
+    for question in ("Какой доход я указал?", "Сколько было просрочек 60–89 дней?", "Что можно улучшить?"):
+        assert ask(FIXTURE, question)["answer_source"] == "local"
+    assert sent == []
+    assert not hasattr(followups, "PLAN_SYSTEM") and not hasattr(explainer, "gigachat_json_selection")
 
 
 @contextmanager
-def local_server(enable=False, live=False):
+def local_server(enable=False):
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
         server.demo_sessions = sessions.DemoSessions()
         server.enable_test_mode = enable
-        server.live_followup = live
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
@@ -219,7 +192,7 @@ def test_four_asks_then_limited_unlimited_test_and_retained_counter(tmp_path, mo
         for _ in range(6):
             assert call(first, base, "/api/ask", ASK)[0] == 200
         private = call(first, base, "/api/ask", {"application": FIXTURE, "question": "по какому принципу выдается решение?"})
-        assert private[1]["answer"] == followups.REFUSAL
+        assert private[1]["answer"] == SAFE_ANSWER and private[1]["blocked"] is True
         ordinary = call(first, base, "/api/test-mode", {"enabled": False})[1]
         assert ordinary["remaining"] == 0 and not ordinary["test_mode"]
         assert call(first, base, "/api/ask", ASK)[0] == 429

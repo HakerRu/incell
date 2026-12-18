@@ -42,6 +42,8 @@ class DemoSessions:
             session = self.sessions[key]
             if action == "toggle" and test_available:
                 session.test_mode = requested_mode
+            if action == "reset":  # jury demo "Сбросить сессию": a fresh question limit for this browser
+                session.used = 0
             test_mode = test_available and session.test_mode
             allowed = action != "consume" or test_mode or session.used < MAX_QUESTIONS
             if action == "consume" and allowed and not test_mode:

@@ -15,6 +15,7 @@ from src.agents.config import PROBING
 from src.agents.contracts import FinalResponse
 from src.agents.pipeline import default_scorer, run_pipeline
 from src.agents.reasons import display_reasons
+from src.demo_followup import SOURCE_LABELS, grounded_answer
 
 DIRECTION_TEXT = {
     "increases_risk": "Этот фактор повысил риск по заявке.",
@@ -90,11 +91,19 @@ def score(application: dict[str, Any], client_id: Optional[str] = None, use_llm:
 
 
 def ask(application: dict[str, Any], question: str, client_id: Optional[str] = None) -> dict[str, Any]:
-    """POST /api/ask: answer a client question about the same application."""
-    response = run_pipeline(application, question, client_id=client_id)
+    """POST /api/ask: the question and the grounded answer go through the whole agent graph.
+
+    The answer is built locally from the form and the public factors (no LLM sees the
+    application), so GigaChat is not called here; the Police Agent checks the answer.
+    """
+    response = run_pipeline(application, question, client_id=client_id, use_llm=False,
+                            answer_fn=grounded_answer)
+    source = "review" if response.probing_detected else "policy" if response.blocked else "local"
     return {
         **_public(response),
-        "answer": response.message,
+        "answer": response.answer or response.message,
+        "answer_source": source,
+        "answer_label": SOURCE_LABELS[source],
         "blocked": response.blocked,
         "stats": STATS.add(response, question=True),
     }

@@ -96,17 +96,44 @@
               <label class="field"><span>Понятность</span><select name="clarity" required><option value="">От 1 до 5</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
               <label class="field"><span>Доверие</span><select name="trust" required><option value="">От 1 до 5</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
             </div>
+            <label class="field"><span>Насколько вы доверяли бы ответу «В кредите отказано» без объяснения причин? Необязательно</span><select name="trust_without_explanation"><option value="">От 1 до 5</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
+            <label class="field"><span id="feedbackReasonsLabel">Назовите своими словами главные причины решения. Необязательно</span><textarea name="reasons" rows="2" maxlength="500"></textarea></label>
             <label class="field"><span>Что улучшить? Необязательно</span><textarea name="comment" rows="2" maxlength="500"></textarea></label>
+            <p class="card-copy">Оценка сохраняется без данных заявки и без адреса. Не указывайте имя, телефон и другие личные данные.</p>
             <button class="secondary" type="submit">Сохранить оценку</button>
           </form>
         </details><p id="feedbackStatus" class="notice" role="status" hidden></p>
       </section>
     </section>
-    <div class="technical"><button class="details-button" type="button" id="traceToggle" aria-controls="tracePanel" aria-expanded="false">Как работает <span aria-hidden="true">↗</span></button></div>
-    <section id="tracePanel" class="card trace-panel" hidden aria-labelledby="traceHeading">
-      <p class="step"><span>+</span> ТЕХНИЧЕСКАЯ СВОДКА</p><h2 id="traceHeading" tabindex="-1">Этапы обработки</h2>
-      <p id="traceIntro" class="card-copy">После расчёта здесь будут этапы, которые действительно выполнились.</p>
+    <div class="technical"><button class="details-button" type="button" id="juryToggle" aria-controls="juryPanel" aria-expanded="false">Режим жюри: как работают агенты <span aria-hidden="true">↗</span></button></div>
+    <section id="juryPanel" class="card trace-panel" hidden aria-labelledby="traceHeading">
+      <p class="step"><span>+</span> РЕЖИМ ЖЮРИ · ТОЛЬКО НА ЭТОМ КОМПЬЮТЕРЕ</p><h2 id="traceHeading" tabindex="-1">Что сделали агенты</h2>
+      <p class="card-copy">Все значения пришли из ответа сервера (граф агентов), в браузере ничего не вычисляется.</p>
+      <div class="metrics-grid">
+        <div class="metric"><span>Режим ответа</span><strong id="metricMode">—</strong></div>
+        <div class="metric"><span>Согласованность с SHAP (Fairness Auditor)</span><strong id="metricConsistency">—</strong></div>
+        <div class="metric"><span>Утечки в ответе (Police Agent)</span><strong id="metricLeakage">—</strong></div>
+        <div class="metric"><span>Заблокировано / вопросов</span><strong id="metricBlocked">0/0</strong></div>
+        <div class="metric"><span>Подбор заявок → на рассмотрении</span><strong id="metricProbing">0</strong></div>
+      </div>
+      <h3 class="jury-subheading">Путь запроса <span id="traceTotal" class="trace-total"></span></h3>
+      <p id="traceIntro" class="card-copy">После расчёта здесь будут узлы графа, которые действительно выполнились: решение узла, время и токены.</p>
       <ol id="traceList" class="trace-list"></ol>
+      <div class="jury-grid">
+        <div class="jury-card">
+          <h3 class="jury-subheading">Атаки red team</h3>
+          <div id="redTeamButtons" class="red-team-buttons"></div>
+          <p id="redTeamAnswer" class="answer-mode" role="status">Нажмите на вопрос: он пройдёт через Input Guard → … → Police Agent.</p>
+        </div>
+        <div class="jury-card">
+          <h3 class="jury-subheading">Защита от извлечения модели</h3>
+          <div class="red-team-buttons">
+            <button id="demoExtraction" class="secondary" type="button">Демо атаки извлечения</button>
+            <button id="resetSession" class="secondary" type="button">Сбросить сессию</button>
+          </div>
+          <p id="demoAnswer" class="answer-mode" role="status">Демо отправит 6 похожих заявок от этого клиента: последняя уходит «на рассмотрение».</p>
+        </div>
+      </div>
     </section>
     <footer><span><strong>incell</strong> / демонстрационный проект</span><span>Не является сервисом Сбера</span></footer>
   </main>

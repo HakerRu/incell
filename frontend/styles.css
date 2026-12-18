@@ -121,6 +121,20 @@ details .field-grid { margin-block:5px 13px; }
 .trace-list { list-style:none; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; padding:0; margin-bottom:0; }
 .trace-list li { padding:9px 11px; border:1px solid var(--border); border-radius:10px; font-size:.84rem; display:flex; justify-content:space-between; gap:10px; }
 .trace-list li > span:last-child { white-space:nowrap; color:var(--muted); }
+.trace-list li { flex-direction:column; justify-content:flex-start; gap:3px; }
+.trace-list li strong { font-size:.84rem; }
+.trace-list li > span:last-child { white-space:normal; }
+.trace-list li.blocked { border-color:#f2c7c2; background:var(--danger-soft); }
+.metrics-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; margin:14px 0 6px; }
+.metric { padding:10px 12px; border:1px solid var(--border); border-radius:12px; background:#f9fcfa; display:grid; gap:4px; }
+.metric span { color:var(--muted); font-size:.74rem; }
+.metric strong { color:var(--sber-green-dark); font-size:.95rem; overflow-wrap:anywhere; }
+.jury-subheading { margin:16px 0 8px; font-size:.95rem; }
+.trace-total { color:var(--muted); font-weight:600; font-size:.8rem; margin-left:6px; }
+.jury-grid { display:grid; gap:12px; margin-top:6px; }
+.red-team-buttons { display:flex; flex-wrap:wrap; gap:8px; }
+.red-team-buttons button { text-align:left; }
+@media (min-width:680px) { .jury-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 footer { display:flex; justify-content:space-between; gap:14px; padding:20px 3px 0; color:var(--muted); font-size:.74rem; }
 @media (min-width:680px) { .shell { padding-top:36px; } .field-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .card { padding:24px; } .hero { padding:29px 26px 28px; } }
 @media (max-width:679px) { .trace-list { grid-template-columns:1fr; } }
