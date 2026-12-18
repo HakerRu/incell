@@ -235,6 +235,7 @@ def test_demo_extraction_sends_six_applications_and_ends_in_review():
     assert all(step in ("отказ", "одобрение") for step in result["steps"][:5])
     assert result["steps"][-1] == "на рассмотрении"
     assert result["result"]["decision"] == "на рассмотрении" and result["result"]["probing"] is True
+    assert result["result"]["stats"]["probing"] >= 1  # the jury panel counter is updated from this response
 
 
 def test_reset_session_clears_probing_and_the_question_limit():

@@ -124,12 +124,12 @@ def demo_extraction(application: dict[str, Any], client_id: str) -> dict[str, An
     (no GigaChat requests): the demo is about the Police Agent, not the explanation.
     """
     probing.DETECTOR.reset_client(client_id)
-    steps, response = [], None
+    steps, response, stats = [], None, None
     for i in range(PROBING.max_applications + 1):
         variant = {**application,
                    "MonthlyIncome": float(application.get("MonthlyIncome") or 0) + 5000 * i,
                    "DebtRatio": round(float(application.get("DebtRatio") or 0) + 0.05 * i, 2)}
         response = run_pipeline(variant, "", client_id=client_id, use_llm=False)
-        STATS.add(response, question=False)
+        stats = STATS.add(response, question=False)
         steps.append(response.decision)
-    return {"steps": steps, "result": {**_public(response), "explanation": response.message}}
+    return {"steps": steps, "result": {**_public(response), "explanation": response.message, "stats": stats}}
