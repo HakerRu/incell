@@ -114,7 +114,7 @@ def test_reasons_and_approval_stay_consistent():
 ])
 def test_dependents_definition_tolerates_typos_and_does_not_invent_case_data(text):
     expected = followups.DEFINITIONS["dependents"]
-    for application in (FIXTURE, dict(FIXTURE, NumberOfDependents=17)):
+    for application in (FIXTURE, dict(FIXTURE, NumberOfDependents=17), {}):
         reply = ask(application, text)
         assert reply["answer"] == expected
         assert reply["answer_source"] == "local"

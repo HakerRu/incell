@@ -97,6 +97,8 @@ function renderSession(state) {
   session = state;
   if (!state) return;
   select('#testModeControl').hidden = !state.test_available;
+  select('#resetSession').hidden = !state.test_available;
+  select('#demoExtraction').hidden = !state.test_available;
   testToggle.checked = state.test_mode;
   select('#questionLimit').textContent = state.test_mode ? 'Вопросы без ограничений' : 'Осталось ' + state.remaining + ' из ' + state.limit;
   askButton.disabled = questionPending || (!state.test_mode && state.remaining === 0);

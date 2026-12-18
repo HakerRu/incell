@@ -66,18 +66,19 @@ flowchart LR
 **Windows (PowerShell):**
 
 ```powershell
-python -m venv .venv; .\.venv\Scripts\python -m pip install -r requirements.txt; .\.venv\Scripts\python server.py
+python -m venv .venv; .\.venv\Scripts\python -m pip install -r requirements.txt; .\.venv\Scripts\python server.py --enable-test-mode
 ```
 
 **Linux / macOS:**
 
 ```bash
-python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt && .venv/bin/python server.py
+python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt && .venv/bin/python server.py --enable-test-mode
 ```
 
 Откройте http://127.0.0.1:8000 или http://localhost:8000. Повторный запуск — только последняя часть
-команды (`python server.py`). Для показа жюри запускайте `python server.py --enable-test-mode` и включите
-переключатель «Тестовый режим»: он снимает лимит 4 вопроса на 24 часа (кнопки атак тоже задают вопросы).
+команды (`python server.py --enable-test-mode`). Включите переключатель «Тестовый режим»: он снимает лимит
+4 вопроса на 24 часа (кнопки атак тоже задают вопросы). Кнопки «Демо атаки извлечения» и «Сбросить сессию»
+работают только в тестовом режиме: сброс очищает защиту от подбора, поэтому обычному посетителю он недоступен.
 Подробнее о веб-демо — [LOCAL_DEMO.md](LOCAL_DEMO.md).
 
 Каждый ответ сайта — решение, объяснение и ответ на вопрос — проходит граф агентов `run_pipeline`
