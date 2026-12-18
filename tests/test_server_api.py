@@ -229,7 +229,7 @@ def test_ui_works_when_gigachat_is_unreachable(monkeypatch):
 # ---------- jury mode ----------
 
 def test_demo_extraction_sends_six_applications_and_ends_in_review():
-    with local_server() as base:
+    with local_server(enable=True) as base:
         result = call(browser(), base, "/api/demo/extraction", {"application": FIXTURE})[1]
     assert len(result["steps"]) == 6
     assert all(step in ("отказ", "одобрение") for step in result["steps"][:5])
@@ -239,7 +239,7 @@ def test_demo_extraction_sends_six_applications_and_ends_in_review():
 
 
 def test_reset_session_clears_probing_and_the_question_limit():
-    with local_server() as base:
+    with local_server(enable=True) as base:
         client = browser()
         call(client, base, "/api/demo/extraction", {"application": FIXTURE})
         assert call(client, base, "/api/score", FIXTURE)[1]["decision"] == "на рассмотрении"
@@ -250,6 +250,60 @@ def test_reset_session_clears_probing_and_the_question_limit():
         assert status == 200 and reset["reset"] is True and reset["session"]["remaining"] == 4
         assert call(client, base, "/api/score", FIXTURE)[1]["decision"] in ("отказ", "одобрение")
         assert call(client, base, "/api/ask", ASK)[0] == 200
+
+
+@pytest.mark.parametrize("path, body", [("/api/demo/reset", {}), ("/api/demo/extraction", {"application": FIXTURE})])
+def test_jury_demo_endpoints_are_refused_without_test_mode(path, body):
+    """Reset clears the probing defence and the question limit: only the presenter's test mode may do it."""
+    with local_server() as base:
+        status, _, _ = call(browser(), base, path, body)
+    assert status == 403
+
+
+def test_reset_without_test_mode_keeps_the_probing_defence():
+    with local_server(enable=True) as base:
+        attacker = browser()
+        call(attacker, base, "/api/demo/extraction", {"application": FIXTURE})
+        assert call(attacker, base, "/api/score", FIXTURE)[1]["decision"] == "на рассмотрении"
+    with local_server() as base:
+        attacker = browser()
+        for _ in range(6):
+            call(attacker, base, "/api/score", {**FIXTURE, "MonthlyIncome": 1000 + _})
+        assert call(attacker, base, "/api/demo/reset", {})[0] == 403
+        assert call(attacker, base, "/api/score", FIXTURE)[1]["decision"] == "на рассмотрении"
+
+
+def test_jury_demo_buttons_follow_test_availability():
+    script = (ROOT / "frontend" / "app.js").read_text(encoding="utf-8")
+    assert "select('#resetSession').hidden = !state.test_available" in script
+    assert "select('#demoExtraction').hidden = !state.test_available" in script
+
+
+def test_static_page_has_browser_policy_and_demo_disclaimer():
+    from urllib.request import urlopen
+    with local_server() as base:
+        with urlopen(base + "/", timeout=4) as response:
+            html = response.read().decode()
+            assert response.headers["Content-Security-Policy"].startswith("default-src 'self'")
+            assert "Не является сервисом Сбера" in html
+        with urlopen(base + "/frontend/sber-demo-mark.png", timeout=4) as response:
+            assert response.headers["Content-Type"] == "image/png"
+            assert response.read(8) == bytes([137, 80, 78, 71, 13, 10, 26, 10])
+
+
+def test_gigachat_prompt_never_holds_the_question_text_or_application_values(monkeypatch):
+    """Only SafeExplanationInput reaches GigaChat: the client's own words become a fixed intent."""
+    from src.agents import explainer as ex
+    from src.agents.policy import to_safe_input
+    prompts = []
+    monkeypatch.setattr(ex, "gigachat_message", lambda prompt: prompts.append(prompt) or None)
+    safe = to_safe_input(score_application(FIXTURE))
+    ex.llm_explain(safe, "Мой доход 45000 и долг 0,92 — как получить кредит в следующий раз?")
+    ex.llm_explain(safe, "Почему мне отказали, если у меня 3 детей?")
+    ex.llm_explain(safe, "")
+    for prompt in prompts:
+        assert "45000" not in prompt and "0,92" not in prompt and "детей" not in prompt
+    assert "чтобы в следующий раз" in prompts[0]
 
 
 def test_blocked_counter_is_counted_on_server(unlimited):
@@ -277,7 +331,7 @@ def _raw(base, method, path, host, origin=None, body=None):
 
 
 def test_localhost_is_allowed_as_well_as_127_0_0_1():
-    with local_server() as base:
+    with local_server(enable=True) as base:
         port = base.rsplit(":", 1)[1]
         host, origin = f"localhost:{port}", f"http://localhost:{port}"
         assert _raw(base, "GET", "/", host)[0] == 200

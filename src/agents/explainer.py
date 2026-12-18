@@ -156,6 +156,18 @@ def is_timeout(error: BaseException) -> bool:
     return any("Timeout" in cls.__name__ for cls in type(error).__mro__)
 
 
+def question_intent(question: str) -> str:
+    """The client's own words never reach GigaChat: only one of two fixed intents does.
+
+    The question has already passed Input Guard; mapping it to a fixed phrase keeps the prompt
+    within SafeExplanationInput (no amounts, children, ages or other details the client typed).
+    """
+    low = (question or "").lower()
+    if any(word in low for word in IMPROVE_WORDS):
+        return "Что мне сделать, чтобы в следующий раз заявку одобрили?"
+    return "Почему принято такое решение и что мне делать дальше?"
+
+
 def llm_explain(safe: SafeExplanationInput, question: str) -> LLMResult:
     """Ask GigaChat for 1-2 sentences of personal advice. Only SafeExplanationInput goes into the prompt.
 
@@ -168,7 +180,7 @@ def llm_explain(safe: SafeExplanationInput, question: str) -> LLMResult:
         "в ответ на вопрос клиента. Если упоминаешь фактор, пиши его название дословно, без изменений, "
         f"только из этого списка: {names}. Не называй другие факторы и не придумывай новые причины. "
         "Не используй числа, проценты, сроки, пороги, веса, вероятности и термины модели. "
-        f"Решение: {safe.decision}. Вопрос клиента: {question or 'Что мне делать дальше?'}"
+        f"Решение: {safe.decision}. Вопрос клиента: {question_intent(question)}"
     )
     return gigachat_message(prompt)
 

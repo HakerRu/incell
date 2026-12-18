@@ -106,6 +106,10 @@ class Handler(BaseHTTPRequestHandler):
                     self._send_json({"error": "invalid feedback"}, 400)
             elif self.path == "/api/test-mode":
                 self._test_mode(body)
+            elif self.path in {"/api/demo/extraction", "/api/demo/reset"} and not self._presenter():
+                # Reset clears the probing defence and the question limit, so the jury demo
+                # buttons work only in the presenter's test mode (server started with --enable-test-mode).
+                self._send_json({"error": "forbidden"}, 403)
             elif self.path == "/api/demo/extraction":
                 application = self._application(body)
                 if application is not None:
@@ -136,10 +140,14 @@ class Handler(BaseHTTPRequestHandler):
         answer = ask(application, question.strip(), client_id=self._client_id())
         self._send_json({**answer, "session": state}, cookie=cookie)
 
+    def _presenter(self) -> bool:
+        """Test mode was enabled at launch and the request comes from this page itself."""
+        return (getattr(self.server, "enable_test_mode", False)
+                and self.headers.get("Origin") in self._origins()
+                and self.headers.get("Sec-Fetch-Site") in {None, "same-origin"})
+
     def _test_mode(self, body: dict) -> None:
-        if (not getattr(self.server, "enable_test_mode", False)
-                or self.headers.get("Origin") not in self._origins()
-                or self.headers.get("Sec-Fetch-Site") not in {None, "same-origin"}):
+        if not self._presenter():
             self._send_json({"error": "forbidden"}, 403)
             return
         if type(body.get("enabled")) is not bool:
