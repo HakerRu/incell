@@ -60,3 +60,9 @@ htmlcov/
 
 # Local-only demo configuration
 .local/
+
+# Local CA certificates for GigaChat TLS (downloaded by each developer, never committed)
+certs/
+*.pem
+*.cer
+*.crt

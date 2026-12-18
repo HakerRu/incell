@@ -60,13 +60,51 @@ Explanation → Fairness Auditor → Police Agent) с `client_id` = адрес �
 
 1. Скопируйте `.env.example` в `.env` и заполните `GIGACHAT_CREDENTIALS` (ключ авторизации с
    developers.sber.ru). `.env` в `.gitignore`, ключ не коммитится.
-2. TLS-проверка всегда включена. API GigaChat использует сертификат НУЦ Минцифры («Russian Trusted Root
-   CA»); если его нет в системном хранилище, Python отвечает `CERTIFICATE_VERIFY_FAILED`. Скачайте корневой
-   сертификат по [официальной инструкции](https://developers.sber.ru/docs/ru/gigachat/certificates), сохраните
-   его вне репозитория и укажите путь к PEM-файлу в `.env`: `GIGACHAT_CA_BUNDLE_FILE=C:\certs\russian_trusted_root_ca.pem`
-   или при запуске: `python server.py --gigachat-ca C:\certs\russian_trusted_root_ca.pem`.
-   Сертификаты в репозиторий не кладём.
-3. Проверка: `python -m scripts.check_gigachat`.
+2. Положите корневой сертификат НУЦ Минцифры (см. ниже) и укажите путь к нему в `.env`
+   в `GIGACHAT_CA_BUNDLE_FILE`.
+3. Проверка: `python -m scripts.check_gigachat`. Успех — строка `режим объяснения: gigachat`.
+
+### Сертификат НУЦ Минцифры для GigaChat
+
+TLS-проверка к GigaChat всегда включена, отключить её нельзя. Серверы GigaChat подписаны «Russian Trusted
+Root CA», которого нет в `certifi` (хранилище сертификатов Python). Без него запрос падает с ошибкой
+`[SSL: CERTIFICATE_VERIFY_FAILED] self-signed certificate in certificate chain`.
+
+Источник — только официальный: [инструкция Sber](https://developers.sber.ru/docs/ru/gigachat/certificates)
+ведёт на [портал Госуслуг](https://www.gosuslugi.ru/crt). Оттуда (страница «Сертификаты для Linux») скачиваем
+корневой сертификат `Russian_Trusted_Root_CA.cer`. Это уже PEM-файл. Устанавливать его в систему (Windows,
+Keychain на Mac) или дописывать в `certifi` не нужно: сертификат указываем только для GigaChat.
+Папка `certs/` и файлы `*.pem`, `*.cer`, `*.crt` есть в `.gitignore`, в Git они не попадают.
+
+**macOS / Linux** (из корня репозитория):
+
+```bash
+mkdir -p certs
+curl --fail --proto '=https' -o certs/russian_trusted_root_ca.pem \
+  https://gu-st.ru/content/downloads/Russian_Trusted_Root_CA.cer
+openssl x509 -in certs/russian_trusted_root_ca.pem -noout -subject -fingerprint -sha256
+echo "GIGACHAT_CA_BUNDLE_FILE=$PWD/certs/russian_trusted_root_ca.pem" >> .env
+.venv/bin/python -m scripts.check_gigachat
+```
+
+**Windows (PowerShell)**, из корня репозитория:
+
+```powershell
+New-Item -ItemType Directory -Force certs | Out-Null
+Invoke-WebRequest https://gu-st.ru/content/downloads/Russian_Trusted_Root_CA.cer -OutFile certs\russian_trusted_root_ca.pem
+Add-Content .env "GIGACHAT_CA_BUNDLE_FILE=$((Resolve-Path certs\russian_trusted_root_ca.pem) -replace '\\','/')"
+.\.venv\Scripts\python -m scripts.check_gigachat
+```
+
+Проверьте, что скачан именно нужный сертификат: subject
+`CN=Russian Trusted Root CA, O=The Ministry of Digital Development and Communications, C=RU`,
+SHA-256 `D2:6D:2D:02:31:B7:C3:9F:92:CC:73:85:12:BA:54:10:35:19:E4:40:5D:68:B5:BD:70:3E:97:88:CA:8E:CF:31`,
+срок действия до 27.02.2032. Если в `.env` уже есть строка `GIGACHAT_CA_BUNDLE_FILE=` с пустым значением,
+удалите её, чтобы осталась одна. Вместо `.env` путь можно передать при запуске:
+`python server.py --gigachat-ca certs/russian_trusted_root_ca.pem`.
+
+Корневого сертификата хватает и для авторизации (`ngw.devices.sberbank.ru`), и для API (`api.giga.chat`).
+Проверено 19.12.2026 на Windows.
 
 `GIGACHAT_TIMEOUT` — сколько секунд ждать GigaChat (по умолчанию 8, максимум 12), потом отвечает шаблон;
 `GIGACHAT_DISABLED=1` принудительно включает шаблонный режим. Решение, причины и проверки агентов от
