@@ -9,7 +9,7 @@ from src.agents.contracts import PublicFactor, SafeExplanationInput
 # Raw feature name -> public Russian name for each direction. Only these may reach the explainer.
 # The name follows the direction: a factor that lowered the risk is not named as a risk.
 FACTOR_NAMES: dict[str, dict[str, str]] = {
-    "RevolvingUtilizationOfUnsecuredLines": {"increases_risk": "высокая загрузка по кредитным картам",
+    "RevolvingUtilizationOfUnsecuredLines": {"increases_risk": "вы использовали большую часть лимита по кредитным картам",
                                              "decreases_risk": "низкая загрузка по кредитным картам"},
     "NumberOfTime30-59DaysPastDueNotWorse": {"increases_risk": "просрочки 30-59 дней",
                                              "decreases_risk": "нет просрочек 30-59 дней"},

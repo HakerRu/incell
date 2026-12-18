@@ -8,7 +8,7 @@ from src import user_feedback as uf
 
 VALID = {
     "decision": "отказ",
-    "factors": ["просрочки более 90 дней", "высокая загрузка по кредитным картам", "невысокий уровень дохода"],
+    "factors": ["просрочки более 90 дней", "вы использовали большую часть лимита по кредитным картам", "невысокий уровень дохода"],
     "clarity": 4, "trust": 5, "trust_without_explanation": 2,
     "reasons": "просрочки и кредитки", "comment": "понятно",
 }
@@ -25,7 +25,7 @@ def test_answer_is_appended_with_timestamp_and_shown_factors(tmp_path):
     uf.save_feedback({**VALID, "clarity": 3}, path=path)
     saved = rows(path)
     assert [r["clarity"] for r in saved] == ["4", "3"]
-    assert saved[0]["factors"] == "просрочки более 90 дней; высокая загрузка по кредитным картам; невысокий уровень дохода"
+    assert saved[0]["factors"] == "просрочки более 90 дней; вы использовали большую часть лимита по кредитным картам; невысокий уровень дохода"
     assert saved[0]["timestamp"].endswith("Z")
     assert list(saved[0]) == uf.COLUMNS
 
@@ -68,13 +68,13 @@ def test_grouped_delinquency_reason_is_stored_as_its_policy_names(tmp_path):
 
     factors = [PublicFactor(public_name=n, direction="increases_risk", rank=i)
                for i, n in enumerate(["просрочки более 90 дней", "просрочки 60-89 дней",
-                                      "высокая загрузка по кредитным картам"], 1)]
+                                      "вы использовали большую часть лимита по кредитным картам"], 1)]
     shown = [f.public_name for f in display_reasons(factors, "отказ")]
     assert len(shown) == 2 and shown[0].startswith("История просрочек")
     path = tmp_path / "user_tests.csv"
     uf.save_feedback({**VALID, "factors": shown}, path=path)
     assert rows(path)[0]["factors"] == (
-        "просрочки более 90 дней; просрочки 60-89 дней; высокая загрузка по кредитным картам")
+        "просрочки более 90 дней; просрочки 60-89 дней; вы использовали большую часть лимита по кредитным картам")
 
 
 def test_grouped_reason_with_unknown_names_keeps_only_policy_names(tmp_path):
