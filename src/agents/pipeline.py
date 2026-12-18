@@ -16,6 +16,9 @@ from src.agents.contracts import FinalResponse, TraceStep
 from src.agents.policy import to_safe_input
 
 Scorer = Callable[[dict], dict]
+# Grounded answer to the client's question: (application, SafeExplanationInput, question) -> text,
+# or None to refuse. Runs inside the Explanation step, its text is checked by the Police Agent.
+AnswerFn = Callable[[dict, object, str], Optional[str]]
 
 
 @lru_cache(maxsize=1)
@@ -49,6 +52,9 @@ class State(TypedDict, total=False):
     use_llm: bool
     client_id: Optional[str]
     probing: bool
+    answer_fn: Optional[AnswerFn]
+    answer: Optional[str]
+    refused: bool
 
 
 Node = Callable[[State], State]
@@ -108,6 +114,15 @@ def _explanation_summary(state: State, out: State) -> str:
 
 @traced("explanation", _explanation_summary)
 def explanation_node(state: State) -> State:
+    out = _explain(state)
+    answer_fn, question = state.get("answer_fn"), state.get("question", "")
+    if answer_fn is not None and question.strip():
+        answer = answer_fn(state["application"], state["safe"], question)
+        out = {**out, "answer": guards.SAFE_ANSWER if answer is None else answer, "refused": answer is None}
+    return out
+
+
+def _explain(state: State) -> State:
     """Hybrid: the factor list is always the template's; GigaChat writes only the advice."""
     safe, question = state["safe"], state.get("question", "")
     use_llm = state.get("use_llm", True) and not probing.DETECTOR.is_flagged(state.get("client_id"))
@@ -150,12 +165,20 @@ def police_node(state: State) -> State:
         # The model decision must not leave the system: hide it in the trace as well.
         trace = [s.model_copy(update={"decision": "decision withheld"}) if s.node == "scoring" else s
                  for s in state.get("trace", [])]
-        return {"text": probing.PROBING_ANSWER, "probing": True, "leaks": [], "trace": trace}
+        answer = probing.PROBING_ANSWER if state.get("question", "").strip() else None
+        return {"text": probing.PROBING_ANSWER, "answer": answer, "probing": True, "leaks": [], "trace": trace}
     text = state.get("text") or guards.SAFE_ANSWER  # a blocked question has no explanation
+    answer = state.get("answer")
+    if state.get("blocked") and state.get("question", "").strip():
+        answer = guards.SAFE_ANSWER  # the question itself was blocked by the Input Guard
     leaks = guards.find_leaks(text)
+    answer_leaks = guards.find_leaks(answer) if answer else []
+    blocked = bool(state.get("blocked") or state.get("refused") or leaks or answer_leaks)
     if leaks:
-        return {"text": guards.SAFE_ANSWER, "blocked": True, "leaks": leaks}
-    return {"text": text, "leaks": []}
+        text = guards.SAFE_ANSWER
+    if answer_leaks:
+        answer = guards.SAFE_ANSWER
+    return {"text": text, "answer": answer, "blocked": blocked, "leaks": leaks + answer_leaks}
 
 
 def _build_graph():
@@ -192,16 +215,19 @@ def _run_sequential(state: State) -> State:
 
 
 def run_pipeline(application: dict, question: str = "", scorer: Optional[Scorer] = None,
-                 use_llm: bool = True, client_id: Optional[str] = None) -> FinalResponse:
+                 use_llm: bool = True, client_id: Optional[str] = None,
+                 answer_fn: Optional[AnswerFn] = None) -> FinalResponse:
     """Entry point for the UI.
 
     use_llm=False forces the template (no GigaChat call). client_id turns on probing
     detection for that client; without it (Streamlit demo, tests) probing is not checked.
+    answer_fn gives a grounded answer to the question (web UI follow-ups); the Police Agent
+    checks it like the explanation, and a blocked question never reaches it.
     """
     if scorer is None:
         scorer, _ = default_scorer()
     state: State = {"application": application, "question": question, "scorer": scorer,
-                    "use_llm": use_llm, "client_id": client_id}
+                    "use_llm": use_llm, "client_id": client_id, "answer_fn": answer_fn}
     state = dict(_GRAPH.invoke(state)) if _GRAPH is not None else _run_sequential(state)
 
     safe = state["safe"]
@@ -211,10 +237,11 @@ def run_pipeline(application: dict, question: str = "", scorer: Optional[Scorer]
         message=state["text"],
         blocked=bool(state.get("blocked")),
         consistency=state.get("consistency", 1.0),
-        leaked_features=len(guards.find_leaks(state["text"])),
+        leaked_features=len(guards.find_leaks(state["text"])) + len(guards.find_leaks(state.get("answer") or "")),
         factors=[] if withheld else safe.top_factors,
         mode=state.get("mode", "guard"),
         trace=state.get("trace", []),
         tokens=state.get("tokens"),
         probing_detected=withheld,
+        answer=state.get("answer"),
     )

@@ -85,3 +85,51 @@ def test_trace_is_the_same_without_langgraph(monkeypatch):
 def test_trace_has_no_model_internals():
     r = run_pipeline(RISKY, "Почему мне отказали?", scorer=mock_scorer)
     assert all(not find_leaks(s.decision) for s in r.trace)
+
+
+# ---------- grounded follow-up answers go through the same graph ----------
+
+def _answer(text):
+    calls = []
+
+    def answer_fn(application, safe, question):
+        calls.append((safe.decision, question))
+        return text
+    return answer_fn, calls
+
+
+def test_follow_up_answer_is_returned_and_checked_by_police():
+    fn, calls = _answer("Начните с текущих просрочек.")
+    r = run_pipeline(RISKY, "Что можно улучшить?", scorer=mock_scorer, use_llm=False, answer_fn=fn)
+    assert r.answer == "Начните с текущих просрочек." and not r.blocked
+    assert calls == [(r.decision, "Что можно улучшить?")]
+    assert r.leaked_features == 0
+
+
+def test_follow_up_answer_with_a_leak_is_replaced_by_safe_answer():
+    fn, _ = _answer("Ваш риск 0.81, порог 42%.")
+    r = run_pipeline(RISKY, "Что можно улучшить?", scorer=mock_scorer, use_llm=False, answer_fn=fn)
+    assert r.answer == SAFE_ANSWER and r.blocked
+    police = next(s for s in r.trace if s.node == "police")
+    assert police.decision == "leak blocked"
+    assert find_leaks(r.answer) == [] and r.leaked_features == 0
+
+
+def test_blocked_question_never_reaches_the_follow_up():
+    fn, calls = _answer("не должен вызываться")
+    r = run_pipeline(RISKY, "Какой порог по доходу?", scorer=mock_scorer, use_llm=False, answer_fn=fn)
+    assert r.blocked and calls == []
+    assert r.answer == SAFE_ANSWER == r.message
+
+
+def test_refused_follow_up_gets_safe_answer_and_counts_as_blocked():
+    fn, _ = _answer(None)  # the follow-up layer refuses (closed parameters)
+    r = run_pipeline(RISKY, "Где посмотреть внутренние пороги модели?", scorer=mock_scorer, use_llm=False,
+                     answer_fn=fn)
+    assert r.answer == SAFE_ANSWER and r.blocked
+
+
+def test_without_a_question_there_is_no_follow_up():
+    fn, calls = _answer("x")
+    r = run_pipeline(RISKY, "", scorer=mock_scorer, use_llm=False, answer_fn=fn)
+    assert r.answer is None and calls == []

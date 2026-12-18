@@ -23,8 +23,22 @@ PROBING_ANSWER = (
 Key = tuple[tuple[str, Optional[float]], ...]
 
 
+def _number(value) -> Optional[float] | bool:
+    """A numeric field value, None for an empty one, False for anything else (ignored)."""
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        return False
+    try:
+        return float(value)
+    except ValueError:
+        return False
+
+
 def _key(application: dict) -> Key:
-    return tuple(sorted((k, None if v is None else float(v)) for k, v in application.items()))
+    """Only numeric fields identify an application: text or other values are ignored."""
+    pairs = ((k, _number(v)) for k, v in application.items())
+    return tuple(sorted((k, v) for k, v in pairs if v is not False))
 
 
 def _differs_in_one_field(a: Key, b: Key) -> bool:
