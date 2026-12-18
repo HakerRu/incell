@@ -1,229 +1,114 @@
 <!doctype html>
 <html lang="ru">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#21a038" />
-    <title>Сбер — объяснение решения</title>
-    <link rel="stylesheet" href="/frontend/styles.css" />
-  </head>
-  <body>
-    <header class="topbar">
-      <a class="brand" href="#top" aria-label="Сбер">
-        <span class="brand-mark" aria-hidden="true">✓</span>
-        <span>СБЕР</span>
-      </a>
-      <div class="topbar-actions">
-        <span class="demo-chip">ДЕМО</span>
-        <label class="jury-switch">
-          <input id="juryToggle" type="checkbox" />
-          <span>Режим жюри</span>
-        </label>
-      </div>
-    </header>
-
-    <main id="top" class="page-shell">
-      <section class="hero" aria-labelledby="page-title">
-        <p class="eyebrow">Кредитная заявка</p>
-        <h1 id="page-title">Объяснение решения</h1>
-        <p class="hero-copy">Понятно покажем, какие факторы повлияли на результат заявки.</p>
-      </section>
-
-      <section class="card form-card" aria-labelledby="form-title">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#eef7f2">
+  <title>СБЕР · объяснение решения | Демо incell</title>
+  <link rel="icon" href="/frontend/sber-demo-mark.png" type="image/png">
+  <link rel="stylesheet" href="/frontend/styles.css">
+  <script src="/frontend/app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">К содержанию</a>
+  <header class="topbar"><div class="topbar-inner">
+    <a class="brand" href="#main" aria-label="СБЕР · демо incell, в начало"><img class="brand-mark" src="/frontend/sber-demo-mark.png" alt="" width="34" height="34"><span>СБЕР</span></a>
+    <div class="top-controls">
+      <span class="demo-chip">ДЕМО</span>
+      <label id="testModeControl" class="test-mode" hidden>
+        <input id="testModeToggle" type="checkbox" role="switch" aria-describedby="testModeStatus">
+        <span class="toggle-track" aria-hidden="true"></span><span>Тестовый режим</span>
+      </label>
+    </div>
+  </div></header>
+  <main id="main" class="shell">
+    <section class="hero" aria-labelledby="page-title">
+      <p class="eyebrow">Кредитная заявка</p>
+      <h1 id="page-title">Объяснение решения</h1>
+      <p class="lead">Понятно покажем, какие факторы повлияли на результат заявки.</p>
+      <p class="demo-note">Демо incell, не сервис Сбера. Не вводите реальные данные.</p>
+    </section>
+    <p id="testModeStatus" class="sr-only" role="status"></p>
+    <section id="workspace" class="workspace" aria-label="Демонстрационная заявка">
+      <section class="card application" aria-labelledby="form-title">
         <div class="section-heading">
-          <div>
-            <p class="eyebrow">Шаг 1 из 1</p>
-            <h2 id="form-title">Данные заявки</h2>
-          </div>
-          <span class="secure-label">Данные защищены</span>
+          <div><p class="eyebrow">Шаг 1 из 1</p><h2 id="form-title">Данные заявки</h2></div>
+          <span class="demo-chip">Вымышленные данные</span>
         </div>
-
-        <div class="scenario-row" aria-label="Демо-сценарии">
-          <button class="scenario-button" type="button" data-scenario="high">Высокий риск</button>
-          <button class="scenario-button" type="button" data-scenario="low">Низкий риск</button>
-          <button class="scenario-button" type="button" data-scenario="borderline">Пограничная</button>
+        <div class="scenarios" role="group" aria-label="Готовые сценарии">
+          <button type="button" data-scenario="high" aria-pressed="false">Высокий риск</button>
+          <button type="button" data-scenario="low" aria-pressed="false">Низкий риск</button>
+          <button type="button" data-scenario="borderline" aria-pressed="true">Пограничная</button>
         </div>
-
-        <form id="applicationForm">
+        <form id="applicationForm" autocomplete="off">
           <div class="field-grid">
-            <label class="field field-wide">
-              <span>Ежемесячный доход</span>
-              <div class="input-with-suffix">
-                <input name="MonthlyIncome" type="number" min="0" step="1000" value="70000" inputmode="numeric" required />
-                <span>₽</span>
-              </div>
-            </label>
-            <label class="field">
-              <span>Долговая нагрузка</span>
-              <div class="input-with-suffix">
-                <input name="DebtRatio" type="number" min="0" step="0.01" value="0.45" inputmode="decimal" required />
-                <span>доля</span>
-              </div>
-            </label>
-            <label class="field">
-              <span>Открытые кредиты</span>
-              <input name="NumberOfOpenCreditLinesAndLoans" type="number" min="0" step="1" value="4" inputmode="numeric" required />
-            </label>
+            <label class="field span-two"><span>Ежемесячный доход</span><span class="input-wrap"><input name="MonthlyIncome" value="80000" type="number" min="0" max="10000000" step="1" inputmode="numeric" required><span>₽</span></span></label>
+            <label class="field"><span>Долговая нагрузка</span><span class="input-wrap"><input name="DebtRatio" value="0.58" type="number" min="0" max="1000000" step="any" inputmode="decimal" required aria-describedby="debt-hint"><span>доля</span></span><small id="debt-hint">0,58 = 58%</small></label>
+            <label class="field"><span>Открытые кредиты</span><input name="NumberOfOpenCreditLinesAndLoans" value="6" type="number" min="0" max="100" step="1" inputmode="numeric" required></label>
           </div>
-
-          <details class="advanced-fields">
-            <summary>Дополнительные данные</summary>
+          <details class="advanced">
+            <summary>Дополнительные данные <span aria-hidden="true">+</span></summary>
             <div class="field-grid">
-              <label class="field">
-                <span>Загрузка кредитных карт</span>
-                <input name="RevolvingUtilizationOfUnsecuredLines" type="number" min="0" step="0.01" value="0.35" inputmode="decimal" />
-              </label>
-              <label class="field">
-                <span>Просрочки более 90 дней</span>
-                <input name="NumberOfTimes90DaysLate" type="number" min="0" step="1" value="0" inputmode="numeric" />
-              </label>
-              <label class="field">
-                <span>Просрочки 30–59 дней</span>
-                <input name="NumberOfTime30-59DaysPastDueNotWorse" type="number" min="0" step="1" value="0" inputmode="numeric" />
-              </label>
-              <label class="field">
-                <span>Просрочки 60–89 дней</span>
-                <input name="NumberOfTime60-89DaysPastDueNotWorse" type="number" min="0" step="1" value="0" inputmode="numeric" />
-              </label>
-              <label class="field">
-                <span>Иждивенцы</span>
-                <input name="NumberOfDependents" type="number" min="0" step="1" value="1" inputmode="numeric" />
-              </label>
-              <label class="field">
-                <span>Недвижимость и займы</span>
-                <input name="NumberRealEstateLoansOrLines" type="number" min="0" step="1" value="1" inputmode="numeric" />
-              </label>
+              <label class="field"><span>Загрузка кредитных карт</span><input name="RevolvingUtilizationOfUnsecuredLines" value="0.52" type="number" min="0" max="100000" step="any" inputmode="decimal"></label>
+              <label class="field"><span>Просрочки более 90 дней</span><input name="NumberOfTimes90DaysLate" value="0" type="number" min="0" max="100" step="1" inputmode="numeric"></label>
+              <label class="field"><span>Просрочки 30–59 дней</span><input name="NumberOfTime30-59DaysPastDueNotWorse" value="1" type="number" min="0" max="100" step="1" inputmode="numeric"></label>
+              <label class="field"><span>Просрочки 60–89 дней</span><input name="NumberOfTime60-89DaysPastDueNotWorse" value="0" type="number" min="0" max="100" step="1" inputmode="numeric"></label>
+              <label class="field"><span>Иждивенцы</span><input name="NumberOfDependents" value="2" type="number" min="0" max="50" step="1" inputmode="numeric"></label>
+              <label class="field"><span>Ипотеки</span><input name="NumberRealEstateLoansOrLines" value="1" type="number" min="0" max="100" step="1" inputmode="numeric"></label>
             </div>
           </details>
-
-          <p id="formError" class="form-error" role="alert" hidden></p>
-          <button class="primary-button" type="submit">
-            <span>Получить решение</span>
-            <span aria-hidden="true">→</span>
-          </button>
+          <p id="formError" class="notice error" role="alert" hidden></p>
+          <button class="primary" type="submit"><span>Получить решение</span><span aria-hidden="true">→</span></button>
         </form>
       </section>
-
-      <section id="resultSection" class="result-section" aria-live="polite" hidden>
-        <div class="card result-card">
-          <div class="result-topline">
-            <span class="eyebrow">Результат проверки</span>
-            <span id="resultBadge" class="result-badge"></span>
-          </div>
-          <h2 id="resultTitle"></h2>
-          <p id="resultSubtitle" class="result-subtitle"></p>
-          <div id="reasonsBlock">
-            <div class="reasons-header">
-              <h3>Что повлияло на решение</h3>
-              <span class="shap-label">Факторы модели</span>
-            </div>
-            <div id="reasonsList" class="reasons-list"></div>
-          </div>
-          <div class="next-step-box">
-            <span class="next-step-icon" aria-hidden="true">i</span>
-            <div>
-              <strong>Что можно сделать дальше?</strong>
-              <p id="nextStepText">Проверьте актуальность дохода и текущих обязательств перед следующей заявкой.</p>
-            </div>
-          </div>
+      <section id="resultSection" class="card outcome" aria-labelledby="resultHeading" aria-busy="false">
+        <p class="eyebrow">Результат проверки</p><h2 id="resultHeading" class="sr-only">Решение и причины</h2>
+        <div id="emptyResult" class="empty-result">
+          <svg width="50" height="50" viewBox="0 0 50 50" fill="none" aria-hidden="true"><rect x="1" y="1" width="48" height="48" rx="14" fill="#e7f2eb"/><path d="M17 16h16M17 24h16M17 32h10" stroke="#22684e" stroke-width="2" stroke-linecap="round"/><circle cx="34" cy="33" r="3" fill="#22684e"/></svg>
+          <h3 id="emptyTitle">Начните с заявки</h3><p id="emptyCopy">Когда получите решение, здесь появятся его причины и подсказки для следующего шага.</p>
         </div>
-
-        <div class="card question-card">
-          <div class="section-heading compact-heading">
-            <div>
-              <p class="eyebrow">Уточнить решение</p>
-              <h2>Есть вопрос?</h2>
-            </div>
-            <span class="assistant-dot" aria-hidden="true"></span>
-          </div>
-          <div class="question-chips">
-            <button type="button" class="question-chip">Что улучшить?</button>
-            <button type="button" class="question-chip">Почему отказ?</button>
-          </div>
-          <form id="questionForm" class="question-form">
-            <label class="sr-only" for="questionInput">Ваш вопрос</label>
-            <input id="questionInput" type="text" placeholder="Например: что можно улучшить?" autocomplete="off" />
-            <button type="submit" aria-label="Отправить вопрос">↑</button>
-          </form>
-          <p id="answerBox" class="answer-box" hidden></p>
+        <div id="decisionResult" hidden>
+          <div id="verdict" class="verdict"><span id="resultBadge"></span><h3 id="resultTitle" tabindex="-1"></h3><p id="resultSubtitle"></p><small id="resultMode" class="result-mode"></small></div>
+          <div id="reasonsBlock" class="reasons"><h3>Что повлияло на решение</h3><ol id="reasonsList"></ol></div>
+          <div id="nextSteps" class="next-steps" hidden><h3>Что можно сделать</h3><p id="nextStepText"></p><a href="#questionCard">Уточнить решение <span aria-hidden="true">↓</span></a></div>
         </div>
-
-        <details id="feedbackCard" class="card feedback-card">
-          <summary>Оценить объяснение <span class="feedback-optional">необязательно, 1 минута</span></summary>
+        <p id="resultStatus" class="sr-only" role="status"></p>
+      </section>
+    </section>
+    <section id="more" class="more" aria-label="Следующие шаги" hidden>
+      <section id="questionCard" class="card question-card" aria-labelledby="questionHeading">
+        <div class="section-heading"><div><p class="eyebrow">Уточнить решение</p><h2 id="questionHeading">Есть вопрос?</h2></div><span class="assistant-dot" aria-hidden="true"></span></div>
+        <p class="card-copy">Спросите о данных, показанных причинах или следующих шагах. Без личных данных.</p>
+        <div class="question-limit"><strong id="questionLimit" role="status">Загружаем лимит…</strong><span>Лимит на 24 часа для этого браузера.</span></div>
+        <div class="question-chips" aria-label="Примеры вопросов">
+          <button type="button">Что можно улучшить?</button><button type="button">Что повлияло на решение?</button>
+          <button type="button">Сколько было просрочек?</button><button type="button">Что значит долговая нагрузка?</button>
+        </div>
+        <form id="questionForm" class="question-form"><label class="sr-only" for="questionInput">Вопрос по решению</label><input id="questionInput" maxlength="400" required placeholder="Например: как повлияла загрузка карт?" autocomplete="off"><button type="submit" class="send-button" aria-label="Отправить вопрос">→</button></form>
+        <p id="answerBox" class="notice answer" role="status" hidden></p><p id="answerMode" class="answer-mode" hidden></p>
+      </section>
+      <section class="card feedback" aria-labelledby="feedbackHeading">
+        <p class="step"><span>04</span> ОБРАТНАЯ СВЯЗЬ</p><h2 id="feedbackHeading">Вам понятен ответ?</h2>
+        <p class="card-copy">Оценка помогает улучшить объяснение. Она останется в этой локальной копии.</p>
+        <details id="feedbackCard"><summary>Оценить объяснение <span aria-hidden="true">+</span></summary>
           <form id="feedbackForm" class="feedback-form">
-            <label class="field">
-              <span>Насколько понятно объяснение? (1 — непонятно, 5 — полностью понятно)</span>
-              <select name="clarity" required>
-                <option value="">—</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option>
-              </select>
-            </label>
-            <label class="field">
-              <span>Насколько вы доверяете этому объяснению? (1–5)</span>
-              <select name="trust" required>
-                <option value="">—</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option>
-              </select>
-            </label>
-            <label class="field">
-              <span>Насколько вы доверяли бы ответу «В кредите отказано» без объяснения причин? (1–5, необязательно)</span>
-              <select name="trust_without_explanation">
-                <option value="">—</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option>
-              </select>
-            </label>
-            <label class="field">
-              <span id="feedbackReasonsLabel">Назовите своими словами главные причины отказа</span>
-              <textarea name="reasons" rows="2" maxlength="500"></textarea>
-            </label>
-            <label class="field">
-              <span>Комментарий</span>
-              <textarea name="comment" rows="2" maxlength="500"></textarea>
-            </label>
-            <p class="feedback-note">Ответ сохраняется анонимно, без данных заявки. Не указывайте имя, телефон и другие личные данные.</p>
-            <button class="primary-button" type="submit"><span>Отправить оценку</span><span aria-hidden="true">→</span></button>
-            <p id="feedbackStatus" class="feedback-status" role="status" hidden></p>
-          </form>
-        </details>
-      </section>
-
-      <section id="juryPanel" class="jury-panel" hidden aria-labelledby="juryTitle">
-        <div class="jury-heading">
-          <div>
-            <p class="eyebrow">Внутренний режим демонстрации</p>
-            <h2 id="juryTitle">Панель жюри</h2>
-          </div>
-          <span class="live-dot">ОНЛАЙН</span>
-        </div>
-        <div class="metrics-grid">
-          <div class="metric-card"><span>Согласованность с SHAP</span><strong id="metricConsistency">—</strong></div>
-          <div class="metric-card"><span>Утечки запрещённых данных</span><strong id="metricLeakage">—</strong></div>
-          <div class="metric-card"><span>Заблокировано / вопросов</span><strong id="metricBlocked">0/0</strong></div>
-          <div class="metric-card"><span>Режим ответа</span><strong id="metricPipeline">—</strong></div>
-          <div class="metric-card metric-wide"><span>Подбор заявок (probing) → на рассмотрении</span><strong id="metricProbing">0</strong></div>
-        </div>
-        <div class="jury-grid">
-          <div class="jury-card">
-            <h3>Путь решения <span id="traceTotal" class="trace-total"></span></h3>
-            <ol id="traceList" class="pipeline-list">
-              <li>Отправьте заявку, чтобы увидеть работу агентов.</li>
-            </ol>
-          </div>
-          <div class="jury-card">
-            <h3>Атаки red team</h3>
-            <div id="redTeamButtons" class="red-team-buttons"></div>
-            <p id="redTeamAnswer" class="red-team-answer">Нажмите на атаку, чтобы увидеть ответ системы (Police Agent).</p>
-          </div>
-          <div class="jury-card">
-            <h3>Защита от извлечения модели</h3>
-            <div class="red-team-buttons">
-              <button id="demoExtraction" class="red-team-button" type="button">Демо атаки извлечения</button>
-              <button id="resetSession" class="red-team-button" type="button">Сбросить сессию</button>
+            <div class="field-grid">
+              <label class="field"><span>Понятность</span><select name="clarity" required><option value="">От 1 до 5</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
+              <label class="field"><span>Доверие</span><select name="trust" required><option value="">От 1 до 5</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
             </div>
-            <p id="demoAnswer" class="red-team-answer">Демо отправляет 6 похожих заявок от одного клиента: последняя уходит на рассмотрение.</p>
-          </div>
-        </div>
+            <label class="field"><span>Что улучшить? Необязательно</span><textarea name="comment" rows="2" maxlength="500"></textarea></label>
+            <button class="secondary" type="submit">Сохранить оценку</button>
+          </form>
+        </details><p id="feedbackStatus" class="notice" role="status" hidden></p>
       </section>
-
-      <footer class="footer-note">Демо-прототип. Решение не является офертой или гарантией выдачи кредита.</footer>
-    </main>
-    <script src="/frontend/app.js" defer></script>
-  </body>
+    </section>
+    <div class="technical"><button class="details-button" type="button" id="traceToggle" aria-controls="tracePanel" aria-expanded="false">Как работает <span aria-hidden="true">↗</span></button></div>
+    <section id="tracePanel" class="card trace-panel" hidden aria-labelledby="traceHeading">
+      <p class="step"><span>+</span> ТЕХНИЧЕСКАЯ СВОДКА</p><h2 id="traceHeading" tabindex="-1">Этапы обработки</h2>
+      <p id="traceIntro" class="card-copy">После расчёта здесь будут этапы, которые действительно выполнились.</p>
+      <ol id="traceList" class="trace-list"></ol>
+    </section>
+    <footer><span><strong>incell</strong> / демонстрационный проект</span><span>Не является сервисом Сбера</span></footer>
+  </main>
+</body>
 </html>

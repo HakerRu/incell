@@ -5,9 +5,18 @@ and the gigachat SDK is installed, GigaChat rewrites the answer more naturally;
 the Fairness Auditor and Police Agent still check its output.
 """
 
+from __future__ import annotations
+
+import math
 import os
 import time
 from dataclasses import dataclass
+from queue import Empty, Queue
+from threading import BoundedSemaphore, Thread
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from gigachat.models import Chat
 
 from src.agents.contracts import PublicFactor, SafeExplanationInput, TokenUsage
 from src.agents.reasons import display_reasons
@@ -15,6 +24,9 @@ from src.agents.reasons import display_reasons
 DEFAULT_MODEL = "GigaChat-2"
 # A slow answer must not hold the client: after this many seconds the template answers instead.
 DEFAULT_TIMEOUT_SECONDS = 8.0
+_GIGACHAT_CALL = BoundedSemaphore(1)
+GIGACHAT_BASE_URL = "https://api.giga.chat/v1"
+GIGACHAT_AUTH_URL = "https://ngw.devices.sberbank.ru:9443/api/v2/oauth"
 
 try:  # read GIGACHAT_CREDENTIALS from .env in the repository root
     from dotenv import load_dotenv
@@ -140,7 +152,7 @@ def llm_timeout() -> float:
         value = float(os.getenv("GIGACHAT_TIMEOUT", ""))
     except ValueError:
         return DEFAULT_TIMEOUT_SECONDS
-    return value if value > 0 else DEFAULT_TIMEOUT_SECONDS
+    return min(value, 12.0) if math.isfinite(value) and value > 0 else DEFAULT_TIMEOUT_SECONDS
 
 
 def is_timeout(error: BaseException) -> bool:
@@ -153,7 +165,6 @@ def llm_explain(safe: SafeExplanationInput, question: str) -> LLMResult:
 
     The factor list itself is not written by the LLM: it comes from factor_block().
     """
-    from gigachat import GigaChat
     names = ", ".join(f"«{f.public_name}»" for f in safe.top_factors)
     prompt = (
         "Ты помощник банка. Клиенту уже показан список причин решения по кредиту, не перечисляй "
@@ -163,10 +174,20 @@ def llm_explain(safe: SafeExplanationInput, question: str) -> LLMResult:
         "Не используй числа, проценты, сроки, пороги, веса, вероятности и термины модели. "
         f"Решение: {safe.decision}. Вопрос клиента: {question or 'Что мне делать дальше?'}"
     )
+    return gigachat_message(prompt)
+
+
+def gigachat_message(prompt: str | Chat) -> LLMResult:
+    """Transport for already-approved text; only official endpoints and verified TLS."""
+    from gigachat import GigaChat
+
     with GigaChat(
         credentials=os.environ["GIGACHAT_CREDENTIALS"],
         scope=os.getenv("GIGACHAT_SCOPE", "GIGACHAT_API_PERS"),
-        verify_ssl_certs=os.getenv("GIGACHAT_VERIFY_SSL", "false").lower() == "true",
+        base_url=GIGACHAT_BASE_URL,
+        auth_url=GIGACHAT_AUTH_URL,
+        verify_ssl_certs=True,
+        ca_bundle_file=os.getenv("GIGACHAT_CA_BUNDLE_FILE") or None,
         model=os.getenv("GIGACHAT_MODEL") or DEFAULT_MODEL,
         timeout=llm_timeout(),
     ) as giga:
@@ -179,3 +200,55 @@ def llm_explain(safe: SafeExplanationInput, question: str) -> LLMResult:
     )
     text = response.choices[0].message.content.strip().replace("«", "").replace("»", "")  # quotes come from the prompt
     return LLMResult(text=text, usage=usage)
+
+
+def gigachat_json_selection(system: str, data: str) -> LLMResult:
+    """Send trusted instructions separately from a projected JSON request data message."""
+    from gigachat.models import Chat, Messages, MessagesRole
+
+    return gigachat_message(Chat(
+        messages=[
+            Messages(role=MessagesRole.SYSTEM, content=system),
+            Messages(role=MessagesRole.USER, content=data),
+        ],
+        function_call="none",
+        max_tokens=140,
+        temperature=0.1,
+    ))
+
+
+class ProviderBusy(Exception):
+    """The one provider worker is still finishing a call."""
+
+
+def bounded_llm_explain(safe: SafeExplanationInput, question: str) -> LLMResult:
+    return bounded_provider_call(lambda: llm_explain(safe, question))
+
+
+def bounded_provider_call(call) -> LLMResult:
+    """Bound the combined OAuth and chat wait; never start an unbounded queue."""
+    if not _GIGACHAT_CALL.acquire(blocking=False):
+        raise ProviderBusy()
+    result = Queue(maxsize=1)
+
+    def call_provider() -> None:
+        try:
+            reply = call()
+        except Exception as error:
+            reply = error
+        finally:
+            _GIGACHAT_CALL.release()
+        result.put(reply)
+
+    try:
+        Thread(target=call_provider, name="incell-gigachat", daemon=True).start()
+    except Exception:
+        _GIGACHAT_CALL.release()
+        raise
+    try:
+        reply = result.get(timeout=llm_timeout())
+    except Empty as error:
+        raise TimeoutError("GigaChat deadline exceeded") from error
+    if isinstance(reply, Exception):
+        raise reply
+    return reply

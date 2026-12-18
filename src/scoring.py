@@ -1,6 +1,7 @@
 # src/scoring.py
 import json
 from pathlib import Path
+from threading import Lock
 
 import joblib
 import numpy as np
@@ -10,7 +11,7 @@ import shap
 from src.config import FEATURES, PUBLIC_NAMES
 from src.preprocess import validate_application
 
-MODEL_DIR = Path("models")
+MODEL_DIR = Path(__file__).resolve().parents[1] / "models"
 MODEL_PATH = MODEL_DIR / "credit_model.pkl"
 CONFIG_PATH = MODEL_DIR / "config.json"
 MEDIANS_PATH = MODEL_DIR / "medians.json"
@@ -19,19 +20,22 @@ _model = None
 _config = None
 _medians = None
 _explainer = None
+_load_lock = Lock()
 
 def _load():
+    """Initialize all model artifacts together once, regardless of the launch directory."""
     global _model, _config, _medians, _explainer
-    if _model is not None:
-        return
-    if not MODEL_PATH.exists():
-        raise RuntimeError(f"Модель не найдена: {MODEL_PATH}.")
-    _model = joblib.load(MODEL_PATH)
-    with open(CONFIG_PATH, "r", encoding="utf-8") as f:
-        _config = json.load(f)
-    with open(MEDIANS_PATH, "r", encoding="utf-8") as f:
-        _medians = json.load(f)
-    _explainer = shap.TreeExplainer(_model)
+    with _load_lock:
+        if _model is not None:
+            return
+        if not MODEL_PATH.is_file():
+            raise RuntimeError("Модель не найдена.")
+        model = joblib.load(MODEL_PATH)
+        config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+        medians = json.loads(MEDIANS_PATH.read_text(encoding="utf-8"))
+        explainer = shap.TreeExplainer(model)
+        _config, _medians, _explainer = config, medians, explainer
+        _model = model
 
 def score_application(application: dict, return_shap_full: bool = False) -> dict:
     """Считает риск и возвращает решение + топ-3 SHAP-фактора."""

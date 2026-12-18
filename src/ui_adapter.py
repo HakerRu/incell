@@ -83,9 +83,9 @@ def _public(response: FinalResponse) -> dict[str, Any]:
     }
 
 
-def score(application: dict[str, Any], client_id: Optional[str] = None) -> dict[str, Any]:
+def score(application: dict[str, Any], client_id: Optional[str] = None, use_llm: bool = True) -> dict[str, Any]:
     """POST /api/score: decision, public reasons and the client explanation."""
-    response = run_pipeline(application, "", client_id=client_id)
+    response = run_pipeline(application, "", client_id=client_id, use_llm=use_llm)
     return {**_public(response), "explanation": response.message, "stats": STATS.add(response, question=False)}
 
 

@@ -115,9 +115,11 @@ def explanation_node(state: State) -> State:
         if explainer.llm_in_cooldown():  # a recent call failed: do not wait for the timeout again
             return {"text": explainer.template_explain(safe, question), "mode": "template", "llm_offline": True}
         try:
-            result = explainer.llm_explain(safe, question)
+            result = explainer.bounded_llm_explain(safe, question)
             text = explainer.combine(explainer.factor_block(safe), result.text)
             return {"text": text, "mode": "gigachat", "tokens": result.usage}
+        except explainer.ProviderBusy:
+            return {"text": explainer.template_explain(safe, question), "mode": "template", "llm_offline": True}
         except Exception as error:  # API, network error or timeout: the client still gets the template answer
             explainer.mark_llm_failed()
             failure = "llm_timeout" if explainer.is_timeout(error) else "llm_error"
