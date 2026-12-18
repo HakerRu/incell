@@ -133,3 +133,15 @@ def test_reset_client_clears_only_that_client():
     d.reset_client("a")
     assert not d.is_flagged("a") and not d.check("a", BASE)
     assert d.is_flagged("b")
+
+
+def test_non_numeric_fields_are_ignored_by_the_probing_key():
+    key = probing._key({"MonthlyIncome": 45000, "comment": "abc", "flag": [1], "DebtRatio": None})
+    assert dict(key) == {"MonthlyIncome": 45000.0, "DebtRatio": None}
+
+
+def test_police_does_not_fail_on_a_text_field_with_client_id():
+    application = {**BASE, "note": "текст"}
+    r = run_pipeline(application, "", scorer=mock_scorer, use_llm=False, client_id="text-field-client")
+    probing.DETECTOR.reset_client("text-field-client")
+    assert r.decision in ("отказ", "одобрение")

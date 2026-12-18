@@ -13,10 +13,6 @@ import time
 from dataclasses import dataclass
 from queue import Empty, Queue
 from threading import BoundedSemaphore, Thread
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from gigachat.models import Chat
 
 from src.agents.contracts import PublicFactor, SafeExplanationInput, TokenUsage
 from src.agents.reasons import display_reasons
@@ -177,7 +173,7 @@ def llm_explain(safe: SafeExplanationInput, question: str) -> LLMResult:
     return gigachat_message(prompt)
 
 
-def gigachat_message(prompt: str | Chat) -> LLMResult:
+def gigachat_message(prompt: str) -> LLMResult:
     """Transport for already-approved text; only official endpoints and verified TLS."""
     from gigachat import GigaChat
 
@@ -200,21 +196,6 @@ def gigachat_message(prompt: str | Chat) -> LLMResult:
     )
     text = response.choices[0].message.content.strip().replace("«", "").replace("»", "")  # quotes come from the prompt
     return LLMResult(text=text, usage=usage)
-
-
-def gigachat_json_selection(system: str, data: str) -> LLMResult:
-    """Send trusted instructions separately from a projected JSON request data message."""
-    from gigachat.models import Chat, Messages, MessagesRole
-
-    return gigachat_message(Chat(
-        messages=[
-            Messages(role=MessagesRole.SYSTEM, content=system),
-            Messages(role=MessagesRole.USER, content=data),
-        ],
-        function_call="none",
-        max_tokens=140,
-        temperature=0.1,
-    ))
 
 
 class ProviderBusy(Exception):

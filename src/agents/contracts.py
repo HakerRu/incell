@@ -53,3 +53,4 @@ class FinalResponse(BaseModel):
     trace: list[TraceStep] = Field(default_factory=list)
     tokens: Optional[TokenUsage] = None  # None when no LLM was called (template or guard)
     probing_detected: bool = False
+    answer: Optional[str] = None  # grounded answer to the client's question, checked by Police

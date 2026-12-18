@@ -1,49 +1,35 @@
+"""Local web demo: serves frontend/ and the JSON API on 127.0.0.1 only.
+
+Every decision, explanation and answer comes from run_pipeline() through src/ui_adapter.py
+(Input Guard -> Scoring -> Policy -> Explanation -> Auditor -> Police Agent), with the client
+address as client_id, so the probing defence of the Police Agent works for the browser too.
+"""
 from __future__ import annotations
 
 import argparse
 import json
 import logging
 import os
-import stat
-from io import StringIO
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from src import user_feedback
-from src.demo_followup import followup
 from src.demo_sessions import DemoSessions
-from src.ui_adapter import score
-
+from src.ui_adapter import ask, demo_extraction, reset_session, score
 
 ROOT = Path(__file__).resolve().parent
 FRONTEND = ROOT / "frontend"
-ASSETS = {
+ASSETS = {  # the only files served: nothing outside frontend/
     "/": ("index.html", "text/html; charset=utf-8"),
     "/frontend/index.html": ("index.html", "text/html; charset=utf-8"),
     "/frontend/styles.css": ("styles.css", "text/css; charset=utf-8"),
     "/frontend/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/frontend/sber-demo-mark.png": ("sber-demo-mark.png", "image/png"),
 }
+LOCAL_HOSTS = ("127.0.0.1", "localhost")
+LOCAL_CLIENTS = {"127.0.0.1", "::1"}
+API = {"/api/score", "/api/ask", "/api/feedback", "/api/test-mode", "/api/demo/extraction", "/api/demo/reset"}
 MAX_BODY_BYTES = 16_384
-def configure_gigachat(config: Path, ca: Path) -> None:
-    """Load only the key/scope into this process from the private project config."""
-    from dotenv import dotenv_values
-
-    names = {"GIGACHAT_CREDENTIALS", "GIGACHAT_SCOPE"}
-    with os.fdopen(os.open(config, os.O_RDONLY | os.O_NOFOLLOW), encoding="utf-8") as file:
-        permissions = os.fstat(file.fileno())
-        if not stat.S_ISREG(permissions.st_mode) or permissions.st_uid != os.getuid() or permissions.st_mode & 0o077:
-            raise ValueError("GigaChat config should be owned by this user with mode 0600.")
-        selected = "".join(line for line in file if line.partition("=")[0].strip().removeprefix("export ") in names)
-    values = dotenv_values(stream=StringIO(selected), interpolate=False)
-    key = values.get("GIGACHAT_CREDENTIALS")
-    if not key or not ca.is_file():
-        raise ValueError("An existing project key and verified local CA are required.")
-    os.environ["GIGACHAT_CREDENTIALS"] = key
-    scope = values.get("GIGACHAT_SCOPE")
-    if scope in {"GIGACHAT_API_PERS", "GIGACHAT_API_B2B", "GIGACHAT_API_CORP"}:
-        os.environ["GIGACHAT_SCOPE"] = scope
-    os.environ["GIGACHAT_CA_BUNDLE_FILE"] = str(ca.resolve())
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -70,13 +56,19 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("JSON object required")
         return payload
 
-    def _loopback_origin(self) -> str:
-        return f"http://127.0.0.1:{self.server.server_port}"
+    def _origins(self) -> set[str]:
+        return {f"http://{host}:{self.server.server_port}" for host in LOCAL_HOSTS}
 
     def _host_matches(self) -> bool:
+        """Only this computer: loopback socket, loopback client and a 127.0.0.1/localhost Host header."""
+        port = self.server.server_port
         return (self.server.server_address[0] == "127.0.0.1"
-                and self.headers.get("Host") == self._loopback_origin().removeprefix("http://")
-                and self.client_address[0] == "127.0.0.1")
+                and self.headers.get("Host") in {f"{host}:{port}" for host in LOCAL_HOSTS}
+                and self.client_address[0] in LOCAL_CLIENTS)
+
+    def _client_id(self) -> str:
+        """Probing is counted per client address (in this local demo: the browser on this computer)."""
+        return self.client_address[0]
 
     def _session(self, action="read", requested_mode=False):
         if not hasattr(self.server, "demo_sessions"):
@@ -87,51 +79,41 @@ class Handler(BaseHTTPRequestHandler):
             action=action, requested_mode=requested_mode,
         )
 
+    def _application(self, body: dict) -> dict | None:
+        application = body.get("application")
+        if not isinstance(application, dict):
+            self._send_json({"error": "application is required"}, 400)
+            return None
+        return application
+
     def do_POST(self) -> None:  # noqa: N802
         try:
-            body = self._body()
-            if self.path in {"/api/score", "/api/ask", "/api/feedback", "/api/test-mode"}:
-                if not self._host_matches() or self.headers.get("Origin") not in {None, self._loopback_origin()}:
-                    self._send_json({"error": "forbidden"}, 403)
-                    return
+            body = self._body()  # read first: answering before the body is read resets the connection on Windows
+            if self.path not in API:
+                self._send_json({"error": "not found"}, 404)
+                return
+            if not self._host_matches() or self.headers.get("Origin") not in {None, *self._origins()}:
+                self._send_json({"error": "forbidden"}, 403)
+                return
             if self.path == "/api/score":
-                self._send_json(score(body, use_llm=False))
-                return
-            if self.path == "/api/test-mode":
-                if (not getattr(self.server, "enable_test_mode", False)
-                        or self.headers.get("Origin") != self._loopback_origin()
-                        or self.headers.get("Sec-Fetch-Site") not in {None, "same-origin"}):
-                    self._send_json({"error": "forbidden"}, 403)
-                    return
-                if type(body.get("enabled")) is not bool:
-                    self._send_json({"error": "invalid mode"}, 400)
-                    return
-                state, cookie, _ = self._session("toggle", body["enabled"])
-                self._send_json(state, cookie=cookie)
-                return
-            if self.path == "/api/feedback":  # user testing form; the client address is not stored
+                self._send_json(score(body, client_id=self._client_id()))
+            elif self.path == "/api/ask":
+                self._ask(body)
+            elif self.path == "/api/feedback":  # user testing form; the client address is not stored
                 try:
                     self._send_json(user_feedback.save_feedback(body))
                 except ValueError:
                     self._send_json({"error": "invalid feedback"}, 400)
-                return
-            if self.path == "/api/ask":
-                application = body.get("application")
-                if not isinstance(application, dict):
-                    self._send_json({"error": "application is required"}, 400)
-                    return
-                question = body.get("question")
-                if not isinstance(question, str) or not 1 <= len(question.strip()) <= 400:
-                    self._send_json({"error": "invalid question"}, 400)
-                    return
-                state, cookie, allowed = self._session("consume")
-                if not allowed:
-                    self._send_json({"error": "question limit reached", "session": state}, 429, cookie)
-                    return
-                answer = followup(application, question.strip(), live=getattr(self.server, "live_followup", False))
-                self._send_json({**answer, "session": state}, cookie=cookie)
-                return
-            self._send_json({"error": "not found"}, 404)
+            elif self.path == "/api/test-mode":
+                self._test_mode(body)
+            elif self.path == "/api/demo/extraction":
+                application = self._application(body)
+                if application is not None:
+                    self._send_json(demo_extraction(application, self._client_id()))
+            elif self.path == "/api/demo/reset":
+                reset_session(self._client_id())
+                state, cookie, _ = self._session("reset")
+                self._send_json({"reset": True, "session": state}, cookie=cookie)
         except (ValueError, TypeError):
             self._send_json({"error": "bad request"}, 400)
         except Exception as error:
@@ -139,13 +121,40 @@ class Handler(BaseHTTPRequestHandler):
             logging.error("Unable to process local demo request: %s", type(error).__name__)
             self._send_json({"error": "service unavailable"}, 503)
 
+    def _ask(self, body: dict) -> None:
+        application = self._application(body)
+        if application is None:
+            return
+        question = body.get("question")
+        if not isinstance(question, str) or not 1 <= len(question.strip()) <= 400:
+            self._send_json({"error": "invalid question"}, 400)
+            return
+        state, cookie, allowed = self._session("consume")
+        if not allowed:
+            self._send_json({"error": "question limit reached", "session": state}, 429, cookie)
+            return
+        answer = ask(application, question.strip(), client_id=self._client_id())
+        self._send_json({**answer, "session": state}, cookie=cookie)
+
+    def _test_mode(self, body: dict) -> None:
+        if (not getattr(self.server, "enable_test_mode", False)
+                or self.headers.get("Origin") not in self._origins()
+                or self.headers.get("Sec-Fetch-Site") not in {None, "same-origin"}):
+            self._send_json({"error": "forbidden"}, 403)
+            return
+        if type(body.get("enabled")) is not bool:
+            self._send_json({"error": "invalid mode"}, 400)
+            return
+        state, cookie, _ = self._session("toggle", body["enabled"])
+        self._send_json(state, cookie=cookie)
+
     def do_GET(self) -> None:  # noqa: N802
         requested = self.path.split("?", 1)[0]
         if not self._host_matches():
             self.send_error(403)
             return
         if requested == "/api/session":
-            if self.headers.get("Origin") not in {None, self._loopback_origin()}:
+            if self.headers.get("Origin") not in {None, *self._origins()}:
                 self._send_json({"error": "forbidden"}, 403)
                 return
             state, cookie, _ = self._session()
@@ -181,22 +190,20 @@ class Handler(BaseHTTPRequestHandler):
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run the incell demo on this computer only.")
     parser.add_argument("--port", type=int, default=8000, help="Local port, or 0 to choose a free port.")
-    parser.add_argument("--enable-test-mode", action="store_true", help="Allow the browser switch only in this loopback demo.")
-    parser.add_argument("--gigachat-config", type=Path, help="Explicit path to the project's protected local config.")
-    parser.add_argument("--gigachat-ca", type=Path, help="Path to the verified CA bundle used only for GigaChat.")
+    parser.add_argument("--enable-test-mode", action="store_true",
+                        help="Allow the browser switch that lifts the question limit (local demo only).")
+    parser.add_argument("--gigachat-ca", type=Path,
+                        help="CA bundle (PEM) for verified TLS to GigaChat; same as GIGACHAT_CA_BUNDLE_FILE in .env.")
     args = parser.parse_args()
-    if bool(args.gigachat_config) != bool(args.gigachat_ca):
-        parser.error("--gigachat-config and --gigachat-ca must be supplied together")
-    if args.gigachat_config:
-        try:
-            configure_gigachat(args.gigachat_config, args.gigachat_ca)
-        except (ValueError, OSError):
-            parser.error("GigaChat needs a protected project config with a key and a verified CA bundle")
+    if args.gigachat_ca:
+        if not args.gigachat_ca.is_file():
+            parser.error("--gigachat-ca must point to an existing PEM file")
+        os.environ["GIGACHAT_CA_BUNDLE_FILE"] = str(args.gigachat_ca.resolve())
     with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
         server.demo_sessions = DemoSessions()
         server.enable_test_mode = args.enable_test_mode
-        server.live_followup = bool(args.gigachat_config)
-        print(f"Demo: http://127.0.0.1:{server.server_port}/", flush=True)
+        port = server.server_port
+        print(f"Demo: http://127.0.0.1:{port}/ (или http://localhost:{port}/)", flush=True)
         server.serve_forever()
 
 
