@@ -26,7 +26,7 @@ MAX_VALUES = {
 TARGET = "SeriousDlqin2yrs"
 
 PUBLIC_NAMES = {
-    "RevolvingUtilizationOfUnsecuredLines": "высокая загрузка по кредитным картам",
+    "RevolvingUtilizationOfUnsecuredLines": "вы использовали большую часть лимита по кредитным картам",
     "NumberOfTime30-59DaysPastDueNotWorse": "просрочки 30-59 дней",
     "DebtRatio": "высокая долговая нагрузка",
     "MonthlyIncome": "уровень дохода",
