@@ -96,7 +96,9 @@ class SafeExplanationInput(BaseModel):
 - probing: клиент подбирает заявки, чтобы восстановить модель (см. ниже);
 - нет запрещённых терминов (METHODOLOGY.md, п.3);
 - нет чисел, похожих на порог, вероятность или веса;
-- повторяющиеся вопросы об устройстве модели получают безопасный ответ.
+- повторяющиеся вопросы об устройстве модели получают безопасный ответ;
+- ответ на уточняющий вопрос (`FinalResponse.answer`) проверяется так же, как объяснение: при утечке
+  он заменяется безопасным ответом, в trace — `leak blocked`.
 
 #### Обнаружение probing
 Включается, только если передан `client_id` (веб-сервер: адрес клиента;
@@ -142,6 +144,7 @@ class FinalResponse(BaseModel):
     trace: list[TraceStep] # путь запроса по графу (для режима жюри)
     tokens: TokenUsage | None   # токены GigaChat; None, если LLM не вызывался
     probing_detected: bool      # ответ заменён на «на рассмотрении»
+    answer: str | None          # ответ на вопрос клиента (если передан answer_fn), проверен Police
 
 class TraceStep(BaseModel):
     node: str      # input_guard, scoring, policy, explanation, auditor, police
@@ -150,10 +153,14 @@ class TraceStep(BaseModel):
     ms: float      # время работы узла
     tokens: TokenUsage | None   # только для explanation в режиме GigaChat
 ```
-Точка входа: `run_pipeline(application, question, scorer=None, use_llm=True, client_id=None)`.
-Точка входа для UI: `run_pipeline(application: dict, question: str) -> FinalResponse`.
-Веб-интерфейс (`server.py` → `src/ui_adapter.py`) вызывает только её: решение, причины,
-consistency, leakage, blocked и trace приходят из графа, а не задаются вручную.
+Точка входа: `run_pipeline(application, question, scorer=None, use_llm=True, client_id=None, answer_fn=None)`.
+`answer_fn(application, safe, question)` строит ответ на уточняющий вопрос внутри узла explanation
+(после Input Guard и Policy); `None` означает «не могу ответить» → безопасный ответ и `blocked=True`.
+Заблокированный вопрос до `answer_fn` не доходит.
+Веб-интерфейс (`server.py` → `src/ui_adapter.py`) вызывает только `run_pipeline` с `client_id` = адрес
+клиента: `/api/score` — объяснение решения (GigaChat, если настроен), `/api/ask` — вопрос с
+`answer_fn=grounded_answer` (`src/demo_followup.py`: ответ из открытых данных заявки и факторов Policy,
+без LLM). Решение, причины, consistency, leakage, blocked и trace приходят из графа, а не задаются вручную.
 В `trace` не попадают внутренние данные модели (порог, risk_score, веса).
 
 ## Метрики (автотесты в tests/, текущие значения — docs/METRICS.md)

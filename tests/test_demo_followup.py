@@ -45,6 +45,7 @@ def test_internal_and_unrelated_questions_get_safe_answer(text):
 @pytest.mark.parametrize("text", [
     "Что можно улучшить?", "Подскажите, как улучшить заявку?", "Что сделать дальше?",
     "что можно улучшитч?", "С чего лучше начать?", "Что я могу сделать с этой заявкой?",
+    "Как получить кредит в следующий раз?", "Что нужно, чтобы в следующий раз одобрили?",
 ])
 def test_advice_is_specific_not_a_repeat_of_the_result(text):
     result = ask(FIXTURE, text)
