@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: incell-demo
+    runtime: python
+    plan: free
+    buildCommand: bash deploy/build-render.sh
+    startCommand: python -u -m deploy.render_server
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.11
+      - key: OPENBLAS_NUM_THREADS
+        value: "1"
+      - key: OMP_NUM_THREADS
+        value: "1"
+      - key: NUMBA_NUM_THREADS
+        value: "1"
+      - key: GIGACHAT_CREDENTIALS
+        sync: false
+      - key: GIGACHAT_SCOPE
+        value: GIGACHAT_API_PERS
+      - key: GIGACHAT_MODEL
+        value: GigaChat-2
+      - key: GIGACHAT_CA_BUNDLE_FILE
+        value: deploy/gigachat-root-ca.pem
